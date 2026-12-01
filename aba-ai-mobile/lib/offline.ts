@@ -13,7 +13,7 @@ const KEYS = {
 
 export type QueuedEntry = {
   id: string;
-  type: "behavior_data" | "skill_trial_data" | "sessions" | "session_timers";
+  type: "behavior_data" | "skill_trial_data" | "sessions" | "session_timers" | "session_notes";
   payload: any;
   created_at: string;
 };
@@ -188,4 +188,44 @@ export async function prefetchForOffline(companyId: string, userId: string) {
 
 export async function getLastSync(): Promise<string | null> {
   return AsyncStorage.getItem(KEYS.LAST_SYNC);
+}
+// ─────────────────────────────────────────────────────────────
+// GENERIC OFFLINE READ CACHE (used by Calendar, Notes, Chat, Parent)
+// ─────────────────────────────────────────────────────────────
+
+/**
+ * Current user from the locally stored session. Unlike supabase.auth.getUser(),
+ * this does not need the internet, so screens still load when offline.
+ */
+export async function getCurrentUser() {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.user ?? null;
+}
+
+/**
+ * Run a Supabase read. On success, save the result on the phone.
+ * If offline or the request fails, return the last saved result instead.
+ * Usage: const { data } = await cachedQuery("calendar_" + userId, supabase.from(...).select(...));
+ */
+export async function cachedQuery<T = any>(
+  key: string,
+  query: PromiseLike<{ data: T | null; error: any }>
+): Promise<{ data: T | null; error: any; fromCache: boolean }> {
+  const storageKey = `offline_q_${key}`;
+  try {
+    const res = await query;
+    if (!res.error && res.data != null) {
+      AsyncStorage.setItem(storageKey, JSON.stringify(res.data)).catch(() => {});
+      return { data: res.data, error: null, fromCache: false };
+    }
+    const raw = await AsyncStorage.getItem(storageKey);
+    if (raw) return { data: JSON.parse(raw) as T, error: null, fromCache: true };
+    return { data: res.data, error: res.error, fromCache: false };
+  } catch (err) {
+    try {
+      const raw = await AsyncStorage.getItem(storageKey);
+      if (raw) return { data: JSON.parse(raw) as T, error: null, fromCache: true };
+    } catch {}
+    return { data: null, error: err, fromCache: false };
+  }
 }

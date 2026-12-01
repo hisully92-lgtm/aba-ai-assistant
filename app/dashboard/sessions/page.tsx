@@ -8,6 +8,7 @@ import Button from "@/components/ui/Button";
 import Link from "next/link";
 import { usePlanGate } from "@/lib/hooks/usePlanGate";
 import UpgradePrompt from "@/components/ui/UpgradePrompt";
+import ClientHoursCard from "@/components/hours/ClientHoursCard";
 
 type Client = { id: string; full_name: string };
 type Session = {
@@ -551,6 +552,7 @@ export default function SessionsPage() {
                 <option value="">Select client...</option>
                 {clients.map(c => <option key={c.id} value={c.id}>{c.full_name}</option>)}
               </select>
+              {clientId && <div className="mt-2"><ClientHoursCard clientId={clientId} compact /></div>}
             </div>
             <div>
               <label className="text-sm font-medium text-gray-700 mb-1 block">Session Date</label>

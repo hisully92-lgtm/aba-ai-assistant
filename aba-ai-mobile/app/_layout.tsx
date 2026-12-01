@@ -4,6 +4,15 @@ import { supabase } from "../lib/supabase";
 import { TimerProvider } from "../lib/TimerContext";
 import { EVVProvider } from "../lib/EVVContext";
 import { prefetchForOffline, syncQueue } from "../lib/offline";
+import * as Linking from "expo-linking";
+import { RoleProvider, loadRole } from "../lib/RoleContext";
+import { completeSignInFromUrl } from "../lib/authLinks";
+
+// Parents land on their child's portal; staff land on Home.
+async function goToStart() {
+  const { isParent } = await loadRole();
+  router.replace(isParent ? "/(tabs)/parent" : "/(tabs)/home");
+}
 
 async function setupNotifications() {
   try {
@@ -64,30 +73,36 @@ async function setupNotifications() {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   useEffect(() => {
+    // Magic-link emails open the app with the sign-in tokens in the link.
+    Linking.getInitialURL().then(url => { completeSignInFromUrl(url); });
+    const linkSub = Linking.addEventListener("url", ({ url }) => { completeSignInFromUrl(url); });
+
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session) {
-        router.replace("/(tabs)/home");
+        goToStart();
         setupNotifications();
       } else {
         router.replace("/(auth)/login");
       }
     });
-
-    supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "TOKEN_REFRESHED") return;
       if (session) {
-        router.replace("/(tabs)/home");
+        goToStart();
         setupNotifications();
       } else {
         router.replace("/(auth)/login");
       }
     });
+    return () => { linkSub.remove(); authSub.subscription.unsubscribe(); };
   }, []);
-
   return (
+    <RoleProvider>
     <EVVProvider>
       <TimerProvider>
         <Stack screenOptions={{ headerShown: false }} />
       </TimerProvider>
     </EVVProvider>
+    </RoleProvider>
   );
 }

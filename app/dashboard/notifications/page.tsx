@@ -149,6 +149,16 @@ export default function NotificationsPage() {
     }
   }
 
+  async function decideTimeRequest(n: Notification, approve: boolean) {
+    const requestId = n.metadata?.request_id;
+    if (!requestId) return;
+    setActingId(n.id);
+    const { error } = await supabase.rpc("decide_time_change_request", { p_request: requestId, p_approve: approve, p_note: null });
+    if (error) alert(error.message);
+    else await markRead(n.id);
+    setActingId(null);
+  }
+
   function typeIcon(type: string) {
     if (type === "ping") return "🔔";
     if (type === "supervisor") return "📢";
@@ -278,6 +288,7 @@ export default function NotificationsPage() {
           {filtered.map(n => {
             const isMasteryAction = n.type === "alert" && n.metadata?.kind === "mastery_advancement" && n.metadata?.actionable;
             const isActing = actingId === n.id;
+            const isTimeRequest = n.metadata?.kind === "time_change_request" && n.metadata?.actionable && !n.read;
             return (
               <div key={n.id} className={`border rounded-lg p-3 flex justify-between items-start transition-colors ${n.read ? "bg-white border-gray-100" : "bg-blue-50 border-blue-200"}`}>
                 <div className="flex gap-3 items-start flex-1 cursor-pointer" onClick={() => !n.read && markRead(n.id)}>
@@ -288,6 +299,21 @@ export default function NotificationsPage() {
                       <span className={`text-xs px-2 py-0.5 rounded-full ${typeBadge(n.type)}`}>{n.type}</span>
                       <p className="text-xs text-gray-400">{new Date(n.created_at).toLocaleString()}</p>
                     </div>
+                    {isTimeRequest && (
+                      <div className="flex gap-2 mt-2 items-center">
+                        <button disabled={isActing}
+                          onClick={e => { e.stopPropagation(); decideTimeRequest(n, true); }}
+                          className="px-3 py-1 bg-green-600 text-white rounded-lg text-xs font-medium hover:bg-green-700 disabled:opacity-50">
+                          {isActing ? "Working..." : "✓ Approve time"}
+                        </button>
+                        <button disabled={isActing}
+                          onClick={e => { e.stopPropagation(); decideTimeRequest(n, false); }}
+                          className="px-3 py-1 bg-white border border-red-200 text-red-600 rounded-lg text-xs font-medium hover:bg-red-50 disabled:opacity-50">
+                          Deny
+                        </button>
+                        <a href="/dashboard/time-change-requests" onClick={e => e.stopPropagation()} className="text-xs text-blue-600 underline">Details</a>
+                      </div>
+                    )}
                     {isMasteryAction && (
                       <div className="flex gap-2 mt-2">
                         {n.metadata?.advancement_mode === "flag_for_review" && (

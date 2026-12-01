@@ -4,6 +4,7 @@ import {
   TouchableOpacity, TextInput, ActivityIndicator, Alert
 } from "react-native";
 import { supabase } from "../../lib/supabase";
+import { cachedQuery, getCurrentUser, addToQueue, isOnline } from "../../lib/offline";
 import AppHeader from "../../components/AppHeader";
 
 type Client = { id: string; full_name: string };
@@ -29,21 +30,20 @@ export default function NotesScreen() {
   useEffect(() => { init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function init() {
-    const { data: auth } = await supabase.auth.getUser();
-    const user = auth?.user;
-    if (!user) return;
+    const user = await getCurrentUser();
+    if (!user) { setLoading(false); return; }
     setUserId(user.id);
 
-    const { data: companyUser } = await supabase
+    const { data: companyUser } = await cachedQuery<any>(`company_${user.id}`, supabase
       .from("company_users").select("company_id")
-      .eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle();
+      .eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle());
     setCompanyId(companyUser?.company_id ?? "");
 
     const [{ data: clientData }, { data: noteData }] = await Promise.all([
-      supabase.from("clients").select("id, full_name")
-        .eq("company_id", companyUser?.company_id),
-      supabase.from("session_notes").select("id, client_id, session_date, note, created_at")
-        .eq("rbt_id", user.id).order("created_at", { ascending: false }).limit(30),
+      cachedQuery<any[]>(`notes_clients_${user.id}`, supabase.from("clients").select("id, full_name")
+        .eq("company_id", companyUser?.company_id)),
+      cachedQuery<any[]>(`notes_list_${user.id}`, supabase.from("session_notes").select("id, client_id, session_date, note, created_at")
+        .eq("rbt_id", user.id).order("created_at", { ascending: false }).limit(30)),
     ]);
 
     setClients(clientData ?? []);
@@ -57,13 +57,21 @@ export default function NotesScreen() {
       return;
     }
     setSaving(true);
-    const { data } = await supabase.from("session_notes").insert({
+    const payload = {
       client_id: clientId,
       session_date: new Date().toISOString().split("T")[0],
       note: noteText.trim(),
       rbt_id: userId,
-    }).select().single();
-    if (data) setSessionNotes(prev => [data, ...prev]);
+    };
+    if (!(await isOnline())) {
+      // Save on the phone; it uploads automatically when the connection comes back.
+      await addToQueue({ type: "session_notes", payload });
+      setSessionNotes(prev => [{ id: `offline_${Date.now()}`, created_at: new Date().toISOString(), ...payload } as any, ...prev]);
+      Alert.alert("Saved offline", "This note will upload when you're back online.");
+    } else {
+      const { data } = await supabase.from("session_notes").insert(payload).select().single();
+      if (data) setSessionNotes(prev => [data, ...prev]);
+    }
     setNoteText("");
     setClientId("");
     setShowForm(false);

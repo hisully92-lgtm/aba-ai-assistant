@@ -6,6 +6,7 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { supabase } from "../../lib/supabase";
+import { magicLinkRedirectUrl } from "../../lib/authLinks";
 
 export default function LoginScreen() {
   const [email, setEmail] = useState("");
@@ -19,7 +20,7 @@ export default function LoginScreen() {
     setLoading(true);
     const { error } = await supabase.auth.signInWithOtp({
   email: email.trim(),
-  options: { emailRedirectTo: "exp://192.168.1.160:8082/--/auth/confirm", shouldCreateUser: false },
+  options: { emailRedirectTo: magicLinkRedirectUrl(), shouldCreateUser: false },
 });
     setLoading(false);
     if (error) { Alert.alert("Error", error.message); return; }

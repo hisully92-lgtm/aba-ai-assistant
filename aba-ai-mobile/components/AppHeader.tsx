@@ -9,6 +9,7 @@ import { useTimers } from "../lib/TimerContext";
 import { useEVV } from "../lib/EVVContext";
 import OfflineBanner from "./OfflineBanner";
 import EVVClockOut from "./EVVClockOut";
+import { useRole } from "../lib/RoleContext";
 
 const SCREEN_WIDTH = Dimensions.get("window").width;
 
@@ -23,6 +24,7 @@ function fmt(seconds: number): string {
 export default function AppHeader({ title }: { title: string }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
+  const { isParent, canApprove } = useRole();
   const [loggingOut, setLoggingOut] = useState(false);
   const [showEVVClockOut, setShowEVVClockOut] = useState(false);
   const { timers, pauseTimer, resumeTimer, resetTimer, removeTimer } = useTimers();
@@ -54,6 +56,7 @@ export default function AppHeader({ title }: { title: string }) {
           <Text style={styles.hamburger}>☰</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>{title}</Text>
+        {isParent ? <View style={styles.headerBtn} /> : (
         <TouchableOpacity style={[styles.headerBtn, styles.timerBtn]} onPress={() => setTimerOpen(true)}>
           <Text style={styles.timerIcon}>⏱️</Text>
           {hasRunning && (
@@ -62,6 +65,7 @@ export default function AppHeader({ title }: { title: string }) {
             </View>
           )}
         </TouchableOpacity>
+        )}
       </View>
 
       {/* ACTIVE SESSION BANNER */}
@@ -90,7 +94,11 @@ export default function AppHeader({ title }: { title: string }) {
               <Text style={styles.drawerTitle}>ABA AI</Text>
             </View>
             <ScrollView style={{ flex: 1 }}>
-              {[
+              {(isParent ? [
+                { emoji: "👨‍👩‍👧", label: "My Child", action: () => { setDrawerOpen(false); router.push("/(tabs)/parent"); } },
+                { emoji: "👤", label: "Profile & Settings", action: () => { setDrawerOpen(false); router.push("/(tabs)/profile"); } },
+              ] : [
+                { emoji: "📥", label: canApprove ? "Inbox & Approvals" : "Inbox", action: () => { setDrawerOpen(false); router.push("/(tabs)/inbox"); } },
                 { emoji: "⏱️", label: "Time Entry", action: () => { setDrawerOpen(false); router.push("/(tabs)/timeentry"); } },
                 { emoji: "👤", label: "Profile & Settings", action: () => { setDrawerOpen(false); router.push("/(tabs)/profile"); } },
                 { emoji: "🏠", label: "Home", action: () => { setDrawerOpen(false); router.push("/(tabs)/home"); } },
@@ -99,7 +107,7 @@ export default function AppHeader({ title }: { title: string }) {
                 { emoji: "📝", label: "Notes", action: () => { setDrawerOpen(false); router.push("/(tabs)/notes"); } },
                 { emoji: "💬", label: "Team Chat", action: () => { setDrawerOpen(false); router.push("/(tabs)/chat"); } },
                 { emoji: "👨‍👩‍👧", label: "Parent Portal", action: () => { setDrawerOpen(false); router.push("/(tabs)/parent"); } },
-              ].map(item => (
+              ]).map(item => (
                 <TouchableOpacity key={item.label} style={styles.drawerItem} onPress={item.action}>
                   <Text style={styles.drawerItemEmoji}>{item.emoji}</Text>
                   <Text style={styles.drawerItemLabel}>{item.label}</Text>

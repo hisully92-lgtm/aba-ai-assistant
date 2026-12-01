@@ -6,6 +6,7 @@ import {
 import * as Location from "expo-location";
 import { supabase } from "../lib/supabase";
 import { useEVV } from "../lib/EVVContext";
+import ClientHours from "./ClientHours";
 
 type Client = { id: string; full_name: string };
 type ClientLocation = { id: string; name: string; address: string; city: string; state: string; latitude: number; longitude: number; is_primary: boolean };
@@ -342,6 +343,7 @@ export default function EVVClockIn({ visible, onClose, onComplete, clients, comp
             <>
               <Text style={styles.stepTitle}>✅ Confirm Visit Start</Text>
               <Text style={styles.stepSub}>Review details before clocking in</Text>
+              {selectedClient && <ClientHours clientId={selectedClient.id} />}
               <View style={styles.confirmCard}>
                 <Row label="Client" value={selectedClient?.full_name ?? ""} />
                 <Row label="Location" value={selectedLocation?.name ?? ""} />

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from "react-native";
 import { supabase } from "../../lib/supabase";
+import { cachedQuery, getCurrentUser, addToQueue, isOnline } from "../../lib/offline";
 import AppHeader from "../../components/AppHeader";
 
 type ScheduleEntry = {
@@ -30,21 +31,20 @@ export default function CalendarScreen() {
   useEffect(() => { init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function init() {
-    const { data: auth } = await supabase.auth.getUser();
-    const user = auth?.user;
-    if (!user) return;
+    const user = await getCurrentUser();
+    if (!user) { setLoading(false); return; }
 
     const startOfMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1).toISOString().split("T")[0];
     const endOfMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0).toISOString().split("T")[0];
 
-    const { data } = await supabase
+    const { data } = await cachedQuery<any[]>(`calendar_${user.id}_${startOfMonth}`, supabase
       .from("schedule_entries")
       .select("*")
       .eq("assigned_to", user.id)
       .gte("date", startOfMonth)
       .lte("date", endOfMonth)
       .order("date")
-      .order("start_time");
+      .order("start_time"));
 
     setEntries(data ?? []);
     setLoading(false);

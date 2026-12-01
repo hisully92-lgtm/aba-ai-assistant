@@ -7,6 +7,7 @@ import Button from "@/components/ui/Button";
 import Section from "@/components/ui/Section";
 import PageHeader from "@/components/layout/PageHeader";
 import Link from "next/link";
+import ClientHoursCard from "@/components/hours/ClientHoursCard";
 
 type Client = {
   id: string;
@@ -251,6 +252,7 @@ export default function ClientDetailPage({ params }: { params: any }) {
 
       {activeTab === "overview" && (
         <div className="space-y-4">
+          <ClientHoursCard clientId={clientId} />
           <Section title="Client Information">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
               {client.date_of_birth && (

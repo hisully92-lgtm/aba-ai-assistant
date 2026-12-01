@@ -4,6 +4,7 @@ import {
   TouchableOpacity, KeyboardAvoidingView, Platform, ActivityIndicator, Alert, ScrollView, Modal
 } from "react-native";
 import { supabase } from "../../lib/supabase";
+import { cachedQuery, getCurrentUser } from "../../lib/offline";
 import AppHeader from "../../components/AppHeader";
 
 type Client = { id: string; full_name: string };
@@ -102,26 +103,25 @@ export default function ChatScreen() {
   }, [mode, companyId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function init() {
-    const { data: auth } = await supabase.auth.getUser();
-    const user = auth?.user;
-    if (!user) return;
+    const user = await getCurrentUser();
+    if (!user) { setLoading(false); return; }
     setUserId(user.id);
     const [{ data: profile }, { data: cu }] = await Promise.all([
-      supabase.from("profiles").select("full_name, role").eq("id", user.id).single(),
-      supabase.from("company_users").select("company_id, role").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle(),
+      cachedQuery<any>(`profile_${user.id}`, supabase.from("profiles").select("full_name, role").eq("id", user.id).single()),
+      cachedQuery<any>(`company_${user.id}`, supabase.from("company_users").select("company_id, role").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle()),
     ]);
     setUserName(profile?.full_name ?? "");
     setUserRole(cu?.role ?? profile?.role ?? "");
     setCompanyId(cu?.company_id ?? "");
-    const { data } = await supabase.from("clients").select("id, full_name").eq("company_id", cu?.company_id);
+    const { data } = await cachedQuery<any[]>(`chat_clients_${user.id}`, supabase.from("clients").select("id, full_name").eq("company_id", cu?.company_id));
     setClients(data ?? []);
     setLoading(false);
   }
 
   async function loadStudentMessages() {
-    const { data } = await supabase.from("student_chat_messages")
+    const { data } = await cachedQuery<any[]>(`chat_${mode}_${companyId}`, supabase.from("student_chat_messages")
       .select("*").eq("company_id", companyId).eq("channel", mode)
-      .order("created_at", { ascending: true }).limit(100);
+      .order("created_at", { ascending: true }).limit(100));
     setMessages(data ?? []);
     setTimeout(() => flatListRef.current?.scrollToEnd({ animated: false }), 100);
   }
@@ -129,7 +129,7 @@ export default function ChatScreen() {
   async function selectClient(client: Client) {
     setSelectedClient(client);
     setMessages([]);
-    const { data } = await supabase.from("client_team_messages").select("*").eq("client_id", client.id).order("created_at", { ascending: true }).limit(100);
+    const { data } = await cachedQuery<any[]>(`chat_client_${client.id}`, supabase.from("client_team_messages").select("*").eq("client_id", client.id).order("created_at", { ascending: true }).limit(100));
     setMessages(data ?? []);
     setTimeout(() => flatListRef.current?.scrollToEnd({ animated: false }), 100);
   }
@@ -149,14 +149,14 @@ export default function ChatScreen() {
   }
 
   async function loadGroups() {
-    const { data } = await supabase.from("group_chats").select("*").order("created_at", { ascending: false });
+    const { data } = await cachedQuery<any[]>(`chat_groups_${userId}`, supabase.from("group_chats").select("*").order("created_at", { ascending: false }));
     const groupIds = (data ?? []).map((g: any) => g.id);
     let membersByGroup: Record<string, StaffMember[]> = {};
     if (groupIds.length > 0) {
-      const { data: memberRows } = await supabase
+      const { data: memberRows } = await cachedQuery<any[]>(`chat_group_members_${userId}`, supabase
         .from("group_chat_members")
         .select("group_chat_id, user_id, profiles(full_name)")
-        .in("group_chat_id", groupIds);
+        .in("group_chat_id", groupIds));
       (memberRows ?? []).forEach((m: any) => {
         if (!membersByGroup[m.group_chat_id]) membersByGroup[m.group_chat_id] = [];
         membersByGroup[m.group_chat_id].push({ user_id: m.user_id, full_name: m.profiles?.full_name ?? "Unknown", role: "" });
@@ -201,7 +201,7 @@ export default function ChatScreen() {
   async function selectGroup(group: GroupChat) {
     setSelectedGroup(group);
     setMessages([]);
-    const { data } = await supabase.from("group_chat_messages").select("*").eq("group_chat_id", group.id).order("created_at", { ascending: true }).limit(100);
+    const { data } = await cachedQuery<any[]>(`chat_group_${group.id}`, supabase.from("group_chat_messages").select("*").eq("group_chat_id", group.id).order("created_at", { ascending: true }).limit(100));
     setMessages(data ?? []);
     setTimeout(() => flatListRef.current?.scrollToEnd({ animated: false }), 100);
   }

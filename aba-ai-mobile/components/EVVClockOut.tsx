@@ -7,6 +7,7 @@ import * as Location from "expo-location";
 import SignatureCanvas from "react-native-signature-canvas";
 import { supabase } from "../lib/supabase";
 import { useEVV } from "../lib/EVVContext";
+import ClientHours from "./ClientHours";
 
 const GUARDIAN_UNAVAILABLE_REASONS = [
   "Parent/Guardian not present",
@@ -160,8 +161,9 @@ if (endAdjusted) {
         evv_completed_at: new Date().toISOString(),
       }).eq("id", activeSession.id);
 
-      // Create EVV record
-      await supabase.from("evv_records").insert({
+      // Create EVV record. If it goes over the client's authorized hours, the database
+      // holds it as "pending_approval" and sends a time change request to the BCBA/supervisor.
+      const { data: savedEvv, error: evvError } = await supabase.from("evv_records").insert({
         company_id: (await supabase.from("company_users").select("company_id").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle()).data?.company_id,
         time_entry_id: activeSession.id,
         client_id: activeSession.client_id,
@@ -191,11 +193,22 @@ if (endAdjusted) {
         trials_recorded: trialsCount,
         location_name: activeSession.location_name,
         evv_status: "complete",
-      });
+      }).select("id, evv_status").maybeSingle();
+
+      if (evvError) throw new Error(`EVV record could not be saved: ${evvError.message}`);
 
       setActiveSession(null);
       setSaving(false);
       onComplete();
+
+      if (savedEvv?.evv_status === "pending_approval") {
+        Alert.alert(
+          "⏳ Sent for Approval",
+          `This visit (${Math.floor(duration / 60)}h ${duration % 60}m) goes over the client's authorized hours.\n\nIt was sent to your BCBA/supervisor for approval. You can add a reason in the Inbox. You'll be notified when they decide.`,
+          [{ text: "OK" }]
+        );
+        return;
+      }
 
       Alert.alert(
         "✅ Visit Complete",
@@ -371,6 +384,7 @@ if (endAdjusted) {
             <View>
               <Text style={styles.stepTitle}>📋 Session Summary</Text>
               <Text style={styles.stepSubtitle}>Review before signing</Text>
+              <ClientHours clientId={activeSession.client_id} sessionMinutes={Math.round(elapsed / 60)} />
 
               <View style={styles.summaryCard}>
                 <View style={styles.summaryRow}>

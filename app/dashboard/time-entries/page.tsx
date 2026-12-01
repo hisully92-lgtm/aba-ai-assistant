@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase/client";
 import PageHeader from "@/components/layout/PageHeader";
 
 import Button from "@/components/ui/Button";
+import ClientHoursCard from "@/components/hours/ClientHoursCard";
 
 type Client = { id: string; full_name: string };
 type Authorization = {
@@ -69,12 +70,13 @@ type DriveLocation = {
 const STATUS_COLORS: Record<string, string> = {
   draft: "bg-gray-100 text-gray-600",
   pending: "bg-yellow-100 text-yellow-700",
+  pending_approval: "bg-orange-100 text-orange-700",
   needs_correction: "bg-red-100 text-red-700",
   approved: "bg-green-100 text-green-700",
   billed: "bg-blue-100 text-blue-700",
 };
 const STATUS_LABELS: Record<string, string> = {
-  draft: "Draft", pending: "Pending Review",
+  draft: "Draft", pending: "Pending Review", pending_approval: "Over Hours: Awaiting Approval",
   needs_correction: "Needs Correction", approved: "Approved", billed: "Billed",
 };
 const CPT_CODES = [
@@ -383,7 +385,11 @@ if (insertError) {
 
   async function submitEntry(id: string) {
     setSaving(id);
-    await supabase.from("time_entry_logs").update({ status: "pending", submitted_at: new Date().toISOString() }).eq("id", id);
+    const { data: submitted } = await supabase.from("time_entry_logs")
+      .update({ status: "pending", submitted_at: new Date().toISOString() }).eq("id", id).select("status").maybeSingle();
+    if (submitted?.status === "pending_approval") {
+      alert("This entry goes over the client's authorized hours, so it was sent to a BCBA/supervisor for approval. You can add a reason under Time Change Requests.");
+    }
     await loadEntries(); setSaving(null);
   }
 
@@ -515,6 +521,7 @@ if (insertError) {
                 <button onClick={() => setNewEntryStep("select_client")} className="text-xs text-blue-500 hover:underline mb-3 block">‹ Back</button>
                 <h3 className="font-bold text-gray-800 mb-1">Select Service Authorization</h3>
                 <p className="text-sm text-gray-500 mb-4">Choose the insurance authorization for <strong>{selectedClient.full_name}</strong></p>
+                <div className="mb-4"><ClientHoursCard clientId={selectedClient.id} compact /></div>
                 {authorizations.length === 0 ? (
                   <div className="text-center py-10 border border-dashed border-gray-200 rounded-xl bg-white">
                     <p className="text-2xl mb-2">🏦</p>
@@ -926,7 +933,7 @@ if (insertError) {
       {activeTab === "entries" && (
         <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
-            {["all", "draft", "pending", "needs_correction", "approved", "billed"].map(s => (
+            {["all", "draft", "pending", "pending_approval", "needs_correction", "approved", "billed"].map(s => (
               <button key={s} onClick={() => setFilterStatus(s)}
                 className={`text-xs px-3 py-1.5 rounded-full border capitalize transition-all ${filterStatus === s ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-600 border-gray-300 hover:border-blue-300"}`}>
                 {s === "all" ? "All" : STATUS_LABELS[s]}

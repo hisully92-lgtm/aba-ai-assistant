@@ -11,6 +11,7 @@ import {
 } from "recharts";
 import { usePlanGate } from "@/lib/hooks/usePlanGate";
 import StandardCelerationChart from "@/components/analytics/StandardCelerationChart";
+import CelerationRawData from "@/components/analytics/CelerationRawData";
 
 type Client = { id: string; full_name: string };
 type DataPoint = { data_date: string; data_value: number; behavior_name: string; data_type: string };
@@ -396,7 +397,13 @@ export default function ABAGraphsPage() {
           )}
 
           {selectedGraph === "celeration" && (
-            <Section title={`Standard Celeration Chart — ${selectedClientObj?.full_name}`}>
+            <Section title={`Celeration Chart — Raw Data Entry — ${selectedClientObj?.full_name}`}>
+              <CelerationRawData clientId={selectedClient} clientName={selectedClientObj?.full_name} />
+            </Section>
+          )}
+
+          {selectedGraph === "celeration" && (
+            <Section title={`Standard Celeration Chart (from session data) — ${selectedClientObj?.full_name}`}>
               <p className="text-xs text-gray-400 mb-4">
                 6-cycle semi-logarithmic Standard Celeration Chart. Dots = correct responses, X marks = errors.
                 The celeration line shows rate of behavior change over time.

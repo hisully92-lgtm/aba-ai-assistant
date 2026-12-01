@@ -213,6 +213,7 @@ export default function Sidebar({ onClose, collapsed = false }: SidebarProps) {
       icon: "⏱️",
       children: sortChildren([
         { label: "Time Entries & EVV", href: "/dashboard/time-entries" },
+        { label: "Time Change Requests", href: "/dashboard/time-change-requests" },
         { label: "Session Review", href: "/dashboard/session-review" },
         { label: "Approved Billing", href: "/dashboard/billing/approved" },
       ]),
