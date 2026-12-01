@@ -17,6 +17,11 @@ export default function LoginPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("reason") === "timeout") setTimeoutMsg(true);
+    // Only same-site dashboard paths are accepted, so this can't be used to redirect elsewhere.
+    const next = params.get("next");
+    if (next && next.startsWith("/dashboard/")) {
+      try { localStorage.setItem("postLoginRedirect", next); } catch {}
+    }
   }, []);
 
   async function handleSubmit() {
@@ -42,7 +47,13 @@ export default function LoginPage() {
         email: email.trim(), password,
       });
       if (signInError) { setError(signInError.message); setLoading(false); return; }
-      window.location.href = "/dashboard";
+      let dest = "/dashboard";
+      try {
+        const saved = localStorage.getItem("postLoginRedirect");
+        if (saved && saved.startsWith("/dashboard/")) dest = saved;
+        localStorage.removeItem("postLoginRedirect");
+      } catch {}
+      window.location.href = dest;
       return;
     }
   }

@@ -119,6 +119,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       if (!companyUser) { router.replace("/onboarding"); return; }
 
+      // Magic-link sign-ins land on /dashboard; continue to the page they originally opened.
+      try {
+        const saved = localStorage.getItem("postLoginRedirect");
+        if (saved) {
+          localStorage.removeItem("postLoginRedirect");
+          if (saved.startsWith("/dashboard/") && saved !== window.location.pathname + window.location.search) {
+            router.replace(saved);
+          }
+        }
+      } catch {}
+
       if (companyUser.role === "parent") { router.replace("/dashboard/parent-portal"); return; }
 
       const adminRole = ["admin", "director", "clinical_director"].includes(companyUser.role ?? "");
