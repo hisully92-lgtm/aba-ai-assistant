@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { supabase } from "@/lib/supabase/client";
+import { insertScoped, insertScopedOne, getMyCompanyId } from "@/lib/supabase/insertScoped";
 import Section from "@/components/ui/Section";
 import PageHeader from "@/components/layout/PageHeader";
 import Button from "@/components/ui/Button";
@@ -145,13 +146,13 @@ export default function TimeTrackingPage() {
     const user = auth?.user;
     if (!user) return;
 
-    const { data } = await supabase.from("time_entries").insert([{
+    const { data } = await insertScopedOne("time_entries", [{
       client_id: clientId || null,
       clock_in: new Date().toISOString(),
       session_type: sessionType,
       notes: notes || null,
       created_by: user.id,
-    }]).select().single();
+    }]);
 
     if (data) {
       setClockedIn(data);
@@ -181,6 +182,18 @@ export default function TimeTrackingPage() {
     }).eq("id", clockedIn.id).select().single();
 
     if (data) {
+      // Add a draft billable entry to Time Entries, linked to this clock-in.
+      if (data.client_id) {
+        const companyId = await getMyCompanyId();
+        const isDrive = data.session_type === "Drive Time";
+        await supabase.from("time_entry_logs").insert({
+          company_id: companyId, user_id: data.created_by, client_id: data.client_id,
+          time_entry_id: data.id, date: data.clock_in.split("T")[0],
+          start_time: data.clock_in, end_time: data.clock_out, duration_minutes: duration,
+          session_type: data.session_type, notes: data.notes ?? null, status: "draft",
+          ...(isDrive ? { drive_time_minutes: duration } : {}),
+        });
+      }
       setEntries(prev => prev.map(e => e.id === data.id ? data : e));
       setClockedIn(null);
       setElapsed(0);

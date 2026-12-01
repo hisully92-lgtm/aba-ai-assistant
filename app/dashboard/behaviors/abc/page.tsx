@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabase/client";
 import Section from "@/components/ui/Section";
 import PageHeader from "@/components/layout/PageHeader";
 import Button from "@/components/ui/Button";
-import { insertScoped } from "@/lib/supabase/insertScoped";
+import { insertScoped, getMyCompanyId } from "@/lib/supabase/insertScoped";
 
 type Client = { id: string; full_name: string };
 type ABCRecord = {
@@ -51,19 +51,40 @@ export default function ABCPage() {
   const [consequence, setConsequence] = useState("");
   const [notes, setNotes] = useState("");
   const [sessionDate, setSessionDate] = useState(new Date().toISOString().split("T")[0]);
+  const [clientBehaviors, setClientBehaviors] = useState<{ id: string; name: string }[]>([]);
 
   useEffect(() => { init(); }, []);
+
+  // Show the client's own target behaviors (from Program Books) first.
+  useEffect(() => {
+    setClientBehaviors([]);
+    if (!clientId) return;
+    supabase.from("custom_behaviors").select("id, name").eq("client_id", clientId).eq("is_active", true)
+      .order("display_order").then(({ data }: { data: any }) => setClientBehaviors(data ?? []));
+  }, [clientId]);
 
   async function init() {
     const { data: auth } = await supabase.auth.getUser();
     const user = auth?.user;
     if (!user) return;
 
-    const [{ data: clientData }, { data: abcData }] = await Promise.all([
-      supabase.from("clients").select("id, full_name").eq("created_by", user.id),
-      supabase.from("behaviors").select("*").eq("recording_method", "abc")
-        .eq("created_by", user.id).order("created_at", { ascending: false }).limit(50),
+    const companyId = await getMyCompanyId();
+    if (!companyId) { setLoading(false); return; }
+
+    // ABC records now live in behavior_data, the same table sessions use,
+    // so they show up in the Behavior Log and behavior analytics too.
+    const [{ data: clientData }, { data: abcRows }] = await Promise.all([
+      supabase.from("clients").select("id, full_name").eq("company_id", companyId).order("full_name"),
+      supabase.from("behavior_data")
+        .select("id, client_id, behavior_name, antecedent, consequence, notes, recorded_at, created_at")
+        .eq("company_id", companyId).eq("recording_method", "abc")
+        .order("recorded_at", { ascending: false }).limit(100),
     ]);
+    const abcData = (abcRows ?? []).map((r: any) => ({
+      ...r,
+      behavior_name: r.behavior_name ?? "Behavior",
+      created_at: r.recorded_at ?? r.created_at,
+    }));
 
     setClients(clientData ?? []);
     setRecords(abcData ?? []);
@@ -79,20 +100,26 @@ export default function ABCPage() {
     if (!user) { setSaving(false); return; }
 
     setSaveError(null);
-    const { data: rows, error } = await insertScoped("behaviors", {
+    const match = clientBehaviors.find(b => b.name === behavior);
+    const now = new Date();
+    const recordedAt = new Date(`${sessionDate}T${now.toTimeString().slice(0, 8)}`);
+    const { data: rows, error } = await insertScoped("behavior_data", {
       client_id: clientId,
+      behavior_id: match?.id ?? null,
       behavior_name: behavior,
       antecedent,
       consequence,
-      notes,
+      notes: notes || null,
+      frequency: 1,
       recording_method: "abc",
+      recorded_at: isNaN(recordedAt.getTime()) ? now.toISOString() : recordedAt.toISOString(),
       created_by: user.id,
     });
     const data = rows?.[0];
     if (error) setSaveError(`Could not save ABC record: ${error.message}`);
 
     if (!error && data) {
-      setRecords(prev => [data, ...prev]);
+      setRecords(prev => [{ ...data, created_at: data.recorded_at ?? data.created_at } as ABCRecord, ...prev]);
       setSuccess(true);
       setTimeout(() => setSuccess(false), 3000);
       setBehavior(""); setAntecedent(""); setConsequence(""); setNotes("");
@@ -170,7 +197,7 @@ export default function ABCPage() {
             <p className="text-xs font-bold text-red-700 uppercase tracking-wide mb-1">B — Behavior</p>
             <p className="text-xs text-red-500 mb-3">What behavior occurred?</p>
             <div className="space-y-1 mb-3">
-              {BEHAVIORS.map(b => (
+              {[...clientBehaviors.map(b => b.name), ...BEHAVIORS.filter(b => !clientBehaviors.some(c => c.name === b))].map(b => (
                 <button key={b} onClick={() => setBehavior(b)}
                   className={`w-full text-left text-xs px-2 py-1.5 rounded-lg transition-colors ${behavior === b ? "bg-red-600 text-white" : "bg-white text-gray-700 hover:bg-red-100"}`}>
                   {b}

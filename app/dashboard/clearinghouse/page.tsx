@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
+import { insertScoped, insertScopedOne } from "@/lib/supabase/insertScoped";
 import PageHeader from "@/components/layout/PageHeader";
 import Section from "@/components/ui/Section";
 import { usePlanGate } from "@/lib/hooks/usePlanGate";
@@ -154,7 +155,7 @@ export default function ClearinghousePage() {
     const user = auth?.user;
     if (!user) return;
 
-    const { data } = await supabase.from("edi_claims").insert({
+    const { data } = await insertScopedOne("edi_claims", {
       client_name: form.client_name,
       cpt_code: form.cpt_code,
       date_of_service: form.date_of_service,
@@ -165,7 +166,7 @@ export default function ClearinghousePage() {
       units: parseInt(form.units) || 1,
       status: "draft",
       created_by: user.id,
-    }).select().maybeSingle();
+    });
 
     if (data) setClaims(prev => [data, ...prev]);
     setForm({ client_name: "", cpt_code: "", date_of_service: new Date().toISOString().split("T")[0], amount: "", payer: "", npi: "", diagnosis_code: "F84.0", units: "1" });

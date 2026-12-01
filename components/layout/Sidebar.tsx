@@ -65,7 +65,7 @@ function TimerToggleButton() {
 
 export default function Sidebar({ onClose, collapsed = false }: SidebarProps) {
   const pathname = usePathname();
-  const { isAdmin, isSupervisor, isClinician, isStudentAnalyst, isDeveloper } = useRole();
+  const { role, isAdmin, isSupervisor, isClinician, isStudentAnalyst, isDeveloper } = useRole();
   const { canAccess, loading: accessLoading } = useFeatureAccess();
   const [openSections, setOpenSections] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -553,7 +553,22 @@ export default function Sidebar({ onClose, collapsed = false }: SidebarProps) {
     "Training Certificate": "training_certificate",
   };
 
-  const accessFilteredNav = nav.map(item => ({
+  // Frontline and office roles only see the sections they use. Admins, directors,
+  // supervisors and clinicians keep the full menu.
+  const ROLE_SECTIONS: Record<string, string[]> = {
+    rbt: ["Session Notes", "Behavior Interventions", "Skill Programs", "Clients / Learners", "Schedule", "Time Entries & EVV", "Communication"],
+    bt: ["Session Notes", "Behavior Interventions", "Skill Programs", "Clients / Learners", "Schedule", "Time Entries & EVV", "Communication"],
+    student_analyst: ["Session Notes", "Behavior Interventions", "Skill Programs", "Clients / Learners", "Schedule", "Time Entries & EVV", "Communication", "Student Hub"],
+    office: ["Clients / Learners", "Schedule", "Time Entries & EVV", "Insurance & Billing", "Communication"],
+    accounting: ["Time Entries & EVV", "Insurance & Billing", "Communication"],
+    hr: ["Team", "Schedule", "Time Entries & EVV", "Communication"],
+  };
+  const allowedSections = !isDeveloper && role ? ROLE_SECTIONS[role] : undefined;
+  const roleNav = allowedSections
+    ? nav.filter(item => item.href === "/dashboard" || allowedSections.includes(item.label))
+    : nav;
+
+  const accessFilteredNav = roleNav.map(item => ({
     ...item,
     children: item.children.filter(child => {
       const key = LABEL_TO_KEY[child.label];

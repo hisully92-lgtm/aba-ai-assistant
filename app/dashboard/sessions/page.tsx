@@ -163,6 +163,7 @@ export default function SessionsPage() {
   const [timerRunning, setTimerRunning] = useState(false);
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [sessionStartTime, setSessionStartTime] = useState<string | null>(null);
+  const [timeEntryCreated, setTimeEntryCreated] = useState(false);
   const [sessionEndTime, setSessionEndTime] = useState<string | null>(null);
   const [timerRepeat, setTimerRepeat] = useState(false);
   const [recentDurations, setRecentDurations] = useState<number[]>([]);
@@ -448,6 +449,20 @@ export default function SessionsPage() {
           }))
         );
       }
+      // Create a draft time entry so the session's time shows up in Time Entries.
+      setTimeEntryCreated(false);
+      const startIso = sessionStartTime;
+      const endIso = sessionEndTime ?? (startIso ? new Date().toISOString() : null);
+      if (startIso && endIso) {
+        const minutes = Math.max(1, Math.round((new Date(endIso).getTime() - new Date(startIso).getTime()) / 60000));
+        const { error: teError } = await supabase.from("time_entry_logs").insert({
+          company_id: companyId, user_id: user.id, client_id: clientId,
+          date, start_time: startIso, end_time: endIso, duration_minutes: minutes,
+          session_type: "Direct Therapy", cpt_code: cptCode || null,
+          notes: "Created from session note", status: "draft",
+        });
+        if (!teError) setTimeEntryCreated(true);
+      }
       setSessions(prev => [data, ...prev]);
     }
 
@@ -468,7 +483,7 @@ export default function SessionsPage() {
         <Button onClick={() => setShowForm(!showForm)}>{showForm ? "Cancel" : "+ New Session"}</Button>
       </PageHeader>
 
-      {success && <div className="bg-green-50 border border-green-200 rounded-lg p-3 text-sm text-green-700">Session note saved successfully.</div>}
+      {success && <div className="bg-green-50 border border-green-200 rounded-lg p-3 text-sm text-green-700">Session note saved successfully.{timeEntryCreated && <> A draft time entry was added to <a href="/dashboard/time-entries" className="underline font-medium">Time Entries</a>, ready to submit.</>}</div>}
       {fetchError && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-700 flex justify-between items-center">
           <span>{fetchError}</span>
@@ -820,6 +835,34 @@ export default function SessionsPage() {
               )}
             </div>
           ) : null}
+
+          {/* COMPLETENESS CHECKLIST — shows what this note still needs */}
+          {(() => {
+            const checks = [
+              { label: "Client selected", done: !!clientId },
+              { label: "Session time recorded (start the timer)", done: !!sessionStartTime || timerSeconds > 0 },
+              { label: "CPT code", done: !!cptCode },
+              { label: "Behavior or skill data", done: behaviorEntries.length > 0 || trialEntries.length > 0 },
+              { label: "Interventions used", done: selectedInterventions.length > 0 },
+              { label: "Client response", done: !!clientResponse.trim() },
+              { label: "Note written (or AI note inserted)", done: !!notes.trim() || !!soap.assessment.trim() },
+            ];
+            const doneCount = checks.filter(c => c.done).length;
+            return (
+              <div className="mt-4 border border-gray-100 rounded-xl p-3 bg-gray-50">
+                <p className="text-xs font-semibold text-gray-700 mb-2">
+                  Note checklist · {doneCount}/{checks.length} complete
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-1">
+                  {checks.map(c => (
+                    <p key={c.label} className={`text-xs ${c.done ? "text-green-700" : "text-gray-500"}`}>
+                      {c.done ? "✓" : "○"} {c.label}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="mt-4 flex gap-2 flex-wrap">
             <Button onClick={handleSave} loading={saving}>Save Session Note</Button>

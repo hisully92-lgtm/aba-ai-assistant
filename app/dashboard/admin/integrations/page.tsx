@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
+import { insertScoped, insertScopedOne } from "@/lib/supabase/insertScoped";
 import Section from "@/components/ui/Section";
 import PageHeader from "@/components/layout/PageHeader";
 import Button from "@/components/ui/Button";
@@ -460,7 +461,7 @@ export default function IntegrationsPage() {
         config, is_configured: hasValues, updated_at: new Date().toISOString(),
       }).eq("id", existing.id);
     } else {
-      await supabase.from("integration_settings").insert([{
+      await insertScoped("integration_settings", [{
         integration_type: integrationType, config,
         is_enabled: hasValues, is_configured: hasValues, created_by: user.id,
       }]);

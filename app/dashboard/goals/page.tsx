@@ -24,6 +24,8 @@ type Goal = {
   notes: string | null;
   created_at: string;
   updated_at?: string;
+  measurement_type?: string | null;
+  goal_direction?: string | null;
 };
 type GeneralizationEntry = {
   id: string;
@@ -39,6 +41,21 @@ const DOMAINS = ["Communication", "Social Skills", "Behavior Reduction", "Daily 
 const SETTINGS = ["clinic", "home", "school", "community", "telehealth"];
 const STATUSES = ["active", "mastered", "on_hold", "discontinued"];
 
+// How a goal is measured. Percent types use a 0-100 scale; the rest are raw numbers.
+const MEASURES: Record<string, { label: string; unit: string; percent: boolean }> = {
+  percent_trials: { label: "% of trials correct", unit: "%", percent: true },
+  percent_intervals: { label: "% of intervals", unit: "%", percent: true },
+  percent_opportunities: { label: "% of opportunities", unit: "%", percent: true },
+  frequency: { label: "Frequency (count per session)", unit: " per session", percent: false },
+  rate: { label: "Rate (per hour)", unit: " per hour", percent: false },
+  duration: { label: "Duration (minutes)", unit: " min", percent: false },
+  latency: { label: "Latency (seconds)", unit: " sec", percent: false },
+};
+const measureOf = (g: { measurement_type?: string | null }) => MEASURES[g.measurement_type ?? "percent_trials"] ?? MEASURES.percent_trials;
+const fmtVal = (g: { measurement_type?: string | null }, v: number) => `${v}${measureOf(g).unit}`;
+const isDecrease = (g: { goal_direction?: string | null }) => g.goal_direction === "decrease";
+const meetsTarget = (g: Goal, v: number) => isDecrease(g) ? v <= g.target : v >= g.target;
+
 const emptyGoalForm = {
   client_id: "",
   goal_name: "",
@@ -47,6 +64,8 @@ const emptyGoalForm = {
   current_performance: 0,
   target: 80,
   mastery_criteria: "80% over 3 consecutive sessions",
+  measurement_type: "percent_trials",
+  goal_direction: "increase",
   status: "active",
   setting: "clinic",
   notes: "",
@@ -125,9 +144,10 @@ export default function GoalsPage() {
     const { data: auth } = await supabase.auth.getUser();
     const user = auth?.user;
     if (!user) return;
-    const { data } = await supabase.from("client_goals").insert([{
+    const { data, error } = await supabase.from("client_goals").insert([{
       ...form, notes: form.notes || null, created_by: user.id,
     }]).select().single();
+    if (error) { alert(`Could not save goal: ${error.message}`); setSaving(false); return; }
     if (data) setGoals((prev) => [data, ...prev]);
     setForm(emptyGoalForm);
     setShowForm(false);
@@ -147,7 +167,7 @@ export default function GoalsPage() {
     const goal = goals.find(g => g.id === id);
     if (!goal) return;
     const updates: Record<string, any> = { current_performance: performance };
-    if (performance >= goal.target && goal.status === "active") {
+    if (meetsTarget(goal, performance) && goal.status === "active") {
       updates.status = "mastered";
       updates.updated_at = new Date().toISOString();
     }
@@ -188,7 +208,9 @@ export default function GoalsPage() {
 
   function progressPct(goal: Goal) {
     if (goal.target === goal.baseline) return 0;
-    return Math.min(100, Math.round(((goal.current_performance - goal.baseline) / (goal.target - goal.baseline)) * 100));
+    // Works for both increase goals (e.g. 20% -> 80%) and decrease goals (e.g. 12/session -> 2/session).
+    const raw = (goal.current_performance - goal.baseline) / (goal.target - goal.baseline);
+    return Math.max(0, Math.min(100, Math.round(raw * 100)));
   }
 
   function statusColor(status: string) {
@@ -260,20 +282,42 @@ export default function GoalsPage() {
                 className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
             </div>
             <div>
-              <label className="text-sm font-medium text-gray-700 mb-1 block">Baseline (%)</label>
-              <input type="number" min={0} max={100} value={form.baseline}
-                onChange={(e) => setForm({ ...form, baseline: parseInt(e.target.value) || 0 })}
+              <label className="text-sm font-medium text-gray-700 mb-1 block">Measured by</label>
+              <select value={form.measurement_type}
+                onChange={(e) => {
+                  const m = MEASURES[e.target.value];
+                  setForm({ ...form, measurement_type: e.target.value,
+                    target: m.percent ? 80 : form.target,
+                    mastery_criteria: m.percent ? "80% over 3 consecutive sessions" : form.mastery_criteria });
+                }}
+                className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300">
+                {Object.entries(MEASURES).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="text-sm font-medium text-gray-700 mb-1 block">Goal is to</label>
+              <select value={form.goal_direction} onChange={(e) => setForm({ ...form, goal_direction: e.target.value })}
+                className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300">
+                <option value="increase">Increase (skill acquisition)</option>
+                <option value="decrease">Decrease (behavior reduction)</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-sm font-medium text-gray-700 mb-1 block">Baseline ({MEASURES[form.measurement_type].unit.trim()})</label>
+              <input type="number" min={0} step="any" max={MEASURES[form.measurement_type].percent ? 100 : undefined} value={form.baseline}
+                onChange={(e) => setForm({ ...form, baseline: parseFloat(e.target.value) || 0 })}
                 className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
             </div>
             <div>
-              <label className="text-sm font-medium text-gray-700 mb-1 block">Target (%)</label>
-              <input type="number" min={0} max={100} value={form.target}
-                onChange={(e) => setForm({ ...form, target: parseInt(e.target.value) || 0 })}
+              <label className="text-sm font-medium text-gray-700 mb-1 block">Target ({MEASURES[form.measurement_type].unit.trim()})</label>
+              <input type="number" min={0} step="any" max={MEASURES[form.measurement_type].percent ? 100 : undefined} value={form.target}
+                onChange={(e) => setForm({ ...form, target: parseFloat(e.target.value) || 0 })}
                 className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
             </div>
             <div className="md:col-span-2">
               <label className="text-sm font-medium text-gray-700 mb-1 block">Mastery Criteria</label>
               <input type="text" value={form.mastery_criteria}
+                placeholder={form.goal_direction === "decrease" ? "e.g. 2 or fewer per session for 3 consecutive sessions" : "e.g. 80% over 3 consecutive sessions"}
                 onChange={(e) => setForm({ ...form, mastery_criteria: e.target.value })}
                 className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
             </div>
@@ -365,7 +409,7 @@ export default function GoalsPage() {
                         )}
                       </div>
                       <p className="text-xs text-gray-400 mt-0.5">
-                        Baseline: {goal.baseline}% → Current: {goal.current_performance}% → Target: {goal.target}%
+                        {measureOf(goal).label} · {isDecrease(goal) ? "Decrease" : "Increase"} · Baseline: {fmtVal(goal, goal.baseline)} → Current: {fmtVal(goal, goal.current_performance)} → Target: {fmtVal(goal, goal.target)}
                         · {goal.mastery_criteria}
                       </p>
                     </div>
@@ -385,9 +429,9 @@ export default function GoalsPage() {
 
                   <div className="mt-3">
                     <div className="flex justify-between text-xs text-gray-400 mb-1">
-                      <span>{goal.baseline}%</span>
-                      <span className="font-medium text-blue-600">{goal.current_performance}% current</span>
-                      <span>{goal.target}%</span>
+                      <span>{fmtVal(goal, goal.baseline)}</span>
+                      <span className="font-medium text-blue-600">{fmtVal(goal, goal.current_performance)} current</span>
+                      <span>{fmtVal(goal, goal.target)}</span>
                     </div>
                     <div className="w-full bg-gray-100 rounded-full h-3">
                       <div className={`h-3 rounded-full transition-all ${pct >= 100 ? "bg-green-500" : pct >= 50 ? "bg-blue-500" : "bg-yellow-500"}`}
@@ -401,10 +445,16 @@ export default function GoalsPage() {
                       <div>
                         <label className="text-xs font-medium text-gray-600 mb-1 block">Update Current Performance</label>
                         <div className="flex items-center gap-3">
-                          <input type="range" min={0} max={100} value={goal.current_performance}
-                            onChange={(e) => void updatePerformance(goal.id, parseInt(e.target.value))}
-                            className="flex-1" />
-                          <span className="text-sm font-bold text-blue-600 w-12">{goal.current_performance}%</span>
+                          {measureOf(goal).percent ? (
+                            <input type="range" min={0} max={100} value={goal.current_performance}
+                              onChange={(e) => void updatePerformance(goal.id, parseInt(e.target.value))}
+                              className="flex-1" />
+                          ) : (
+                            <input type="number" min={0} step="any" defaultValue={goal.current_performance}
+                              onBlur={(e) => void updatePerformance(goal.id, parseFloat(e.target.value) || 0)}
+                              className="w-28 border rounded-lg px-2 py-1 text-sm" />
+                          )}
+                          <span className="text-sm font-bold text-blue-600">{fmtVal(goal, goal.current_performance)}</span>
                         </div>
                       </div>
 

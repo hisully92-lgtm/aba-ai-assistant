@@ -33,3 +33,9 @@ export async function insertScoped(table: string, rows: Record<string, any> | Re
   }
   return res;
 }
+
+/** Same as insertScoped, for a single row; returns { data: row | null, error } like .select().single(). */
+export async function insertScopedOne(table: string, row: Record<string, any> | Record<string, any>[]) {
+  const res = await insertScoped(table, row);
+  return { data: (res.data?.[0] ?? null) as any, error: res.error };
+}

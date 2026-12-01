@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase/client";
+import { insertScoped, insertScopedOne } from "@/lib/supabase/insertScoped";
 import Section from "@/components/ui/Section";
 import PageHeader from "@/components/layout/PageHeader";
 import Button from "@/components/ui/Button";
@@ -208,7 +209,7 @@ export default function StudentHubPage() {
     if (saveError) { setError(saveError.message); setSaving(null); return; }
 
     if (form.push_to_session && form.notes.trim() && form.client_id) {
-      await supabase.from("sessions").insert({
+      await insertScoped("sessions", {
         client_id: form.client_id, created_by: user.id,
         date: form.session_date, status: "pending",
         behaviors_observed: form.notes.trim(),
