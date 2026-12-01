@@ -5,10 +5,11 @@ import { supabase } from "@/lib/supabase/client";
 import Section from "@/components/ui/Section";
 import PageHeader from "@/components/layout/PageHeader";
 import Button from "@/components/ui/Button";
-import { useRouter } from "next/navigation";
+import { useRouter, useParams } from "next/navigation";
 import jsPDF from "jspdf";
 
-export default function BIPReviewPage({ params }: { params: { id: string } }) {
+export default function BIPReviewPage() {
+  const params = useParams() as { id: string };
   const bipId = params.id;
   const router = useRouter();
   const [bip, setBip] = useState<any>(null);

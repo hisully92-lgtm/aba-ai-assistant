@@ -117,7 +117,18 @@ export function useRole() {
         .eq("id", user.id)
         .single();
 
-      const userRole = (data?.role as UserRole) ?? null;
+      // The clinic role lives in company_users (admin/supervisor/clinician/rbt).
+      // profiles.role is older and can be blank or out of date, which hid whole
+      // sidebar sections (e.g. Clinical) until it happened to be filled in.
+      const { data: cu } = await supabase
+        .from("company_users")
+        .select("role")
+        .eq("user_id", user.id)
+        .eq("status", "active")
+        .limit(1)
+        .maybeSingle();
+
+      const userRole = ((cu?.role ?? data?.role) as UserRole) ?? null;
       const devFlag = data?.is_developer ?? false;
 
       setRole(devFlag ? "developer" : userRole);

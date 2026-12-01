@@ -360,7 +360,7 @@ export default function SessionsPage() {
   }
 
   async function pollJob(jobId: string, token: string, attempt: number) {
-    const MAX_ATTEMPTS = 20; // ~2 minutes at 6s intervals
+    const MAX_ATTEMPTS = 50; // ~5 minutes at 6s intervals
     if (attempt >= MAX_ATTEMPTS) {
       setAiError("Note is taking longer than expected. Check back shortly.");
       setAiGenerating(false);

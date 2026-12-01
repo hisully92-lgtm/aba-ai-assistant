@@ -1,5 +1,7 @@
 "use client";
 
+
+import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import Button from "@/components/ui/Button";
@@ -11,11 +13,8 @@ type ExportRecord = {
   created_at: string;
 };
 
-export default function ClientExportHistoryPage({
-  params,
-}: {
-  params: { id: string };
-}) {
+export default function ClientExportHistoryPage() {
+  const params = useParams() as { id: string };
   const clientId = params.id;
 
   const [exports, setExports] = useState<ExportRecord[]>([]);

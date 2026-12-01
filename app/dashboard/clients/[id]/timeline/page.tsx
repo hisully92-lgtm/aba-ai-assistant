@@ -1,5 +1,7 @@
 "use client";
 
+
+import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getClientTimeline, GroupedTimeline } from "@/lib/timeline/getClientTimeline";
 import { useAIStream } from "@/lib/hooks/useAIStream";
@@ -7,7 +9,8 @@ import Button from "@/components/ui/Button";
 import Section from "@/components/ui/Section";
 import PageHeader from "@/components/layout/PageHeader";
 
-export default function ClientTimelinePage({ params }: { params: { id: string } }) {
+export default function ClientTimelinePage() {
+  const params = useParams() as { id: string };
   const clientId = params.id;
 
   const [timeline, setTimeline] = useState<GroupedTimeline[]>([]);

@@ -9,7 +9,10 @@ async function safe(fn: any, ...args: any[]) {
 }
 
 function isAuthorized(req: Request): boolean {
-  const isVercelCron = req.headers.get("x-vercel-cron") === "1";
+  // Vercel cron sends GET with "Authorization: Bearer <CRON_SECRET>" (same as the other cron routes).
+  const isVercelCron =
+    !!process.env.CRON_SECRET &&
+    req.headers.get("authorization") === `Bearer ${process.env.CRON_SECRET}`;
   const workerSecret = req.headers.get("x-worker-secret");
   const isWorkerSecret = workerSecret === process.env.WORKER_SECRET;
   return isVercelCron || isWorkerSecret;
@@ -50,4 +53,10 @@ export async function POST(req: Request) {
     const { error, status } = toErrorResponse(err);
     return NextResponse.json({ error }, { status });
   }
+}
+
+// Vercel cron jobs call routes with GET. Without this, every scheduled run got a 405
+// and queued AI notes were never processed.
+export async function GET(req: Request) {
+  return POST(req);
 }

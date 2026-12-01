@@ -1,5 +1,7 @@
 "use client";
 
+
+import { useParams } from "next/navigation";
 import { useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { telemetry } from "@/lib/telemetry";
@@ -7,11 +9,8 @@ import Button from "@/components/ui/Button";
 import { generateMonthlyClinicalReport } from "@/lib/reports/generateMonthlyClinicalReport";
 import { saveClinicalReport } from "@/lib/reports/saveClinicalReport";
 
-export default function ClientReportsPage({
-  params,
-}: {
-  params: { id: string };
-}) {
+export default function ClientReportsPage() {
+  const params = useParams() as { id: string };
   const clientId = params.id;
 
   const [loading, setLoading] = useState(false);

@@ -174,8 +174,9 @@ export default function AdminBillingPage() {
     }
 
     if (tab === "churn") {
+      const { data: sess } = await supabase.auth.getSession();
       const res = await fetch("/api/churn", {
-        headers: { "x-worker-secret": process.env.NEXT_PUBLIC_WORKER_SECRET ?? "" },
+        headers: { Authorization: `Bearer ${sess.session?.access_token ?? ""}` },
       });
       if (res.ok) {
         const data = await res.json();

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef } from "react";
 import { supabase } from "@/lib/supabase/client";
+import { insertScoped } from "@/lib/supabase/insertScoped";
 import Section from "@/components/ui/Section";
 import PageHeader from "@/components/layout/PageHeader";
 import Button from "@/components/ui/Button";
@@ -145,9 +146,9 @@ export default function SAFMEDSPage() {
   }
 
   async function seedDefaultDecks(userId: string) {
-    const { data } = await supabase.from("safmeds_decks").insert(
+    const { data } = await insertScoped("safmeds_decks",
       DEFAULT_DECKS.map((d) => ({ ...d, cards: JSON.stringify(d.cards), created_by: userId }))
-    ).select();
+    );
     setDecks((data ?? []).map((d: any) => ({ ...d, cards: Array.isArray(d.cards) ? d.cards : JSON.parse(d.cards || "[]") })));
   }
 
@@ -187,14 +188,15 @@ export default function SAFMEDSPage() {
     const user = auth?.user;
     if (!user || !activeDeck) return;
 
-    const { data } = await supabase.from("safmeds_sessions").insert([{
+    const { data: sessRows } = await insertScoped("safmeds_sessions", [{
       deck_id: activeDeck.id,
       correct,
       incorrect,
       duration_seconds: 60,
       session_date: new Date().toISOString().split("T")[0],
       created_by: user.id,
-    }]).select().single();
+    }]);
+    const data = sessRows?.[0];
 
     if (data) setSessions((prev) => [data, ...prev]);
     setActiveView("results");
@@ -209,14 +211,20 @@ export default function SAFMEDSPage() {
     if (!user) return;
 
     const validCards = newCards.filter((c) => c.front.trim());
-    const { data } = await supabase.from("safmeds_decks").insert([{
+    const { data: deckRows, error } = await insertScoped("safmeds_decks", [{
       deck_name: newDeckName,
       category: newCategory,
       cards: JSON.stringify(validCards),
       created_by: user.id,
-    }]).select().single();
+    }]);
+    const data = deckRows?.[0];
+    if (error || !data) {
+      alert(`Could not save deck: ${error?.message ?? "unknown error"}`);
+      setSaving(false);
+      return; // keep the form filled so nothing is lost
+    }
 
-    if (data) setDecks((prev) => [{ ...data, cards: validCards }, ...prev]);
+    setDecks((prev) => [{ ...data, cards: validCards }, ...prev]);
     setNewDeckName(""); setNewCategory("RBT"); setNewCards([{ front: "", back: "" }]);
     setActiveView("decks");
     setSaving(false);

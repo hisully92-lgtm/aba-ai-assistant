@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase/client";
 import Section from "@/components/ui/Section";
 import PageHeader from "@/components/layout/PageHeader";
 import Button from "@/components/ui/Button";
+import { insertScoped } from "@/lib/supabase/insertScoped";
 
 type Client = { id: string; full_name: string };
 type ABCRecord = {
@@ -41,6 +42,7 @@ export default function ABCPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [filterClient, setFilterClient] = useState("");
 
   const [clientId, setClientId] = useState("");
@@ -74,9 +76,10 @@ export default function ABCPage() {
 
     const { data: auth } = await supabase.auth.getUser();
     const user = auth?.user;
-    if (!user) return;
+    if (!user) { setSaving(false); return; }
 
-    const { data, error } = await supabase.from("behaviors").insert([{
+    setSaveError(null);
+    const { data: rows, error } = await insertScoped("behaviors", {
       client_id: clientId,
       behavior_name: behavior,
       antecedent,
@@ -84,7 +87,9 @@ export default function ABCPage() {
       notes,
       recording_method: "abc",
       created_by: user.id,
-    }]).select().single();
+    });
+    const data = rows?.[0];
+    if (error) setSaveError(`Could not save ABC record: ${error.message}`);
 
     if (!error && data) {
       setRecords(prev => [data, ...prev]);
@@ -120,6 +125,10 @@ export default function ABCPage() {
         <div className="bg-green-50 border border-green-200 rounded-lg p-3 text-sm text-green-700">
           ABC record saved successfully.
         </div>
+      )}
+
+      {saveError && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-700">{saveError}</div>
       )}
 
       {/* ABC FORM */}

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import PageHeader from "@/components/layout/PageHeader";
 import Button from "@/components/ui/Button";
-import { useRouter } from "next/navigation";
+import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
 
 type Quiz = {
@@ -22,7 +22,8 @@ type Video = {
   section: string;
 };
 
-export default function QuizPage({ params }: { params: { videoId: string } }) {
+export default function QuizPage() {
+  const params = useParams() as { videoId: string };
   const router = useRouter();
   const [video, setVideo] = useState<Video | null>(null);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);

@@ -1,5 +1,7 @@
 "use client";
 
+
+import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   getClientAnalytics,
@@ -8,11 +10,8 @@ import {
 
 import { generateClinicalInsights } from "@/lib/ai/generateClinicalInsights";
 
-export default function ClientAnalyticsPage({
-  params,
-}: {
-  params: { id: string };
-}) {
+export default function ClientAnalyticsPage() {
+  const params = useParams() as { id: string };
   const clientId = params.id;
 
   const [data, setData] = useState<ClientAnalytics | null>(null);

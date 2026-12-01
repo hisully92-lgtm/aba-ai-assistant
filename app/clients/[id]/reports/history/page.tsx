@@ -1,13 +1,12 @@
 "use client";
 
+
+import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 
-export default function MonthlyReportHistory({
-  params,
-}: {
-  params: { id: string };
-}) {
+export default function MonthlyReportHistory() {
+  const params = useParams() as { id: string };
   const clientId = params.id;
 
   const [reports, setReports] = useState<any[]>([]);

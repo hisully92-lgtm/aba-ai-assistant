@@ -7,6 +7,7 @@ import { logAccess } from "@/lib/observability/logAccess";
 import { getUserTier } from "@/lib/billing/planEngine";
 import { getCache } from "@/lib/cache";
 import { createJob } from "@/lib/queue";
+import { runJob } from "@/lib/worker/jobRunner";
 import { decryptSessionFields } from "@/lib/security/encryptSession";
 import { buildSessionNotePrompt } from "@/lib/ai/prompts";
 import type { AIRequestInput } from "@/lib/ai/schemas";
@@ -95,6 +96,13 @@ export async function handleNote(
     },
     status: "pending",
   });
+  // Process the note right away instead of waiting for the next cron run.
+  // If this fails, the job stays queued and the worker cron retries it.
+  try {
+    await runJob(jobId);
+  } catch (err) {
+    console.error("Inline session note generation failed; left in queue", err);
+  }
   await logEvent({
     userId,
     type: "ai",

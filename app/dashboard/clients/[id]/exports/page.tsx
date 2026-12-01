@@ -1,5 +1,7 @@
 "use client";
 
+
+import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import Section from "@/components/ui/Section";
@@ -30,7 +32,8 @@ function statusDot(status: string) {
   return "bg-yellow-400";
 }
 
-export default function ExportHistoryPage({ params }: { params: { id: string } }) {
+export default function ExportHistoryPage() {
+  const params = useParams() as { id: string };
   const clientId = params.id;
   const [exports, setExports] = useState<ExportRecord[]>([]);
   const [loading, setLoading] = useState(true);

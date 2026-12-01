@@ -409,6 +409,9 @@ export default function SupervisorDashboardPage() {
                 {kpis.efficiencyScore}
               </p>
               <p className="text-xs text-gray-500 mt-1">Efficiency Score</p>
+              <p className="text-[10px] text-gray-400 mt-1 leading-tight">
+                40% export approval rate · 40% low client risk · 20% your response time to export requests
+              </p>
             </div>
           </div>
         ) : null}

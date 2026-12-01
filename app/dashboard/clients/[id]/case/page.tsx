@@ -1,5 +1,7 @@
 "use client";
 
+
+import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { telemetry } from "@/lib/telemetry";
@@ -50,7 +52,8 @@ function scoreBar(score: number | null, color: string) {
   );
 }
 
-export default function CaseDrilldownPage({ params }: { params: { id: string } }) {
+export default function CaseDrilldownPage() {
+  const params = useParams() as { id: string };
   const clientId = params.id;
 
   const [client, setClient] = useState<any>(null);

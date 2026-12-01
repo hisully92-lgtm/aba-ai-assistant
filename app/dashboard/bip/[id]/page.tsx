@@ -6,6 +6,7 @@ import Section from "@/components/ui/Section";
 import PageHeader from "@/components/layout/PageHeader";
 import Button from "@/components/ui/Button";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import jsPDF from "jspdf";
 
 function GraphsTab({ bipId, clientId }: { bipId: string; clientId: string }) {
@@ -51,7 +52,8 @@ type ReplacementBehavior = any;
 type CaregiverTraining = any;
 type BIPReview = any;
 
-export default function BIPDetailPage({ params }: { params: { id: string } }) {
+export default function BIPDetailPage() {
+  const params = useParams() as { id: string };
   const bipId = params.id;
   const [bip, setBip] = useState<BIP | null>(null);
   const [client, setClient] = useState<any>(null);

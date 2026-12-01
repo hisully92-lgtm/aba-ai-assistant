@@ -1,5 +1,7 @@
 "use client";
 
+
+import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import Section from "@/components/ui/Section";
@@ -23,7 +25,8 @@ type Session = {
   status: string;
 };
 
-export default function ClinicianDetailPage({ params }: { params: { id: string } }) {
+export default function ClinicianDetailPage() {
+  const params = useParams() as { id: string };
   const [clients, setClients] = useState<Client[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
