@@ -165,7 +165,8 @@ if (endAdjusted) {
       // holds it as "pending_approval" and sends a time change request to the BCBA/supervisor.
       const { data: savedEvv, error: evvError } = await supabase.from("evv_records").insert({
         company_id: (await supabase.from("company_users").select("company_id").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle()).data?.company_id,
-        time_entry_id: activeSession.id,
+        // time_entry_id links to the billing entry made later on the website's Time Entries
+        // page, so it stays empty here. (Setting it to the clock-in record broke every save.)
         client_id: activeSession.client_id,
         rbt_id: user.id,
         date: today,
