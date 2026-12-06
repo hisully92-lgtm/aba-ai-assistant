@@ -12,10 +12,6 @@ type NotifyBody = {
   url: string;
 };
 
-function truncate(text: string, max = 100) {
-  return text.length > max ? text.slice(0, max - 1) + "..." : text;
-}
-
 export async function POST(req: NextRequest) {
   try {
     const authHeader = req.headers.get("authorization");
@@ -72,9 +68,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, sent: 0 });
     }
 
+    // Message text can contain client details, so the push only says there's a message.
     await sendPushToUsers(recipientIds, {
-      title: `New message from ${senderName}`,
-      body: truncate(message),
+      title: "💬 New message",
+      body: "You have a new message. Tap to read it.",
       url,
     });
 

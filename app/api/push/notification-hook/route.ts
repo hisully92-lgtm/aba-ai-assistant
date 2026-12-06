@@ -40,6 +40,18 @@ export async function POST(req: Request) {
       kind === "mastery_advancement" ? "/dashboard/notifications" :
       kind === "session_review" ? (n.metadata?.resubmitted ? "/dashboard/session-review" : "/dashboard/time-entries") : "/dashboard/time-change-requests";
 
+    // The push itself never carries client names or notes (lock screens and Apple/Google
+    // servers aren't HIPAA-safe). The full message stays in the in-app / website inbox.
+    const pushBody =
+      kind === "time_change_request" ? "A visit is over the authorized hours and needs your approval." :
+      kind === "time_change_decision" ? "Your time change request was decided. Open the app for details." :
+      kind === "mastery_advancement" ? "A target is ready for mastery review." :
+      kind === "session_review"
+        ? (n.metadata?.resubmitted ? "A sent-back session was fixed and is ready for review."
+          : n.metadata?.approved ? "Your session was approved for billing."
+          : "Your session was sent back. Open the app to see what to fix.")
+        : "You have a new notification.";
+
     // Phone (Expo push)
     const { data: prefs } = await supabaseAdmin
       .from("notification_preferences")
@@ -51,14 +63,14 @@ export async function POST(req: Request) {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify(tokens.map((to: string) => ({
-          to, sound: "default", priority: "high", title, body: n.message,
+          to, sound: "default", priority: "high", title, body: pushBody,
           data: { screen: "inbox", notification_id: n.id },
         }))),
       }).catch(err => console.log("Expo push failed:", err));
     }
 
     // Browser (web push)
-    await sendPushToUsers([n.user_id], { title, body: n.message, url: webUrl });
+    await sendPushToUsers([n.user_id], { title, body: pushBody, url: webUrl });
 
     return NextResponse.json({ sent: true, phones: tokens.length });
   } catch (err: any) {

@@ -44,20 +44,10 @@ export async function GET(req: NextRequest) {
 
     const minutesUntilStart = (start.getTime() - now.getTime()) / (1000 * 60);
     if (minutesUntilStart <= REMINDER_WINDOW_MINUTES && minutesUntilStart >= 0) {
-      let clientName = "a client";
-      if (entry.client_id) {
-        const { data: client } = await supabaseAdmin
-          .from("clients")
-          .select("full_name")
-          .eq("id", entry.client_id)
-          .single();
-        if (client?.full_name) clientName = client.full_name;
-      }
-
       try {
         await sendPushToUsers([entry.assigned_to], {
           title: "Upcoming session",
-          body: `Session with ${clientName} starts at ${entry.start_time}.`,
+          body: `You have a session starting at ${entry.start_time}.`,  // no client name in pushes (HIPAA)
           url: "/dashboard/schedule",
         });
         remindersSent++;

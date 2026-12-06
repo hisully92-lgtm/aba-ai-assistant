@@ -33,8 +33,23 @@ async function sendExpoPushNotification(token: string, title: string, body: stri
 export async function POST(req: Request) {
   try {
     const supabase = getSupabaseAdmin();
+
+    // Only a signed-in member of this clinic (or the server's cron) can send.
+    const token = req.headers.get("authorization")?.replace("Bearer ", "");
+    if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const isCron = !!process.env.CRON_SECRET && token === process.env.CRON_SECRET;
+
     const body = await req.json();
     const { type, company_id, client_id, data } = body;
+    if (!company_id) return NextResponse.json({ error: "company_id required" }, { status: 400 });
+
+    if (!isCron) {
+      const { data: auth } = await supabase.auth.getUser(token);
+      if (!auth?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      const { data: member } = await supabase.from("company_users").select("user_id")
+        .eq("user_id", auth.user.id).eq("company_id", company_id).eq("status", "active").limit(1).maybeSingle();
+      if (!member) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
 
     // Get all users in this company with push tokens
     const { data: prefs } = await supabase
@@ -70,7 +85,8 @@ export async function POST(req: Request) {
         // Check notification type preferences
         let shouldSend = false;
         let title = "";
-        let body = "";
+        let body = "";      // full detail, saved to the in-app inbox
+        let pushBody = "";  // what shows on the lock screen: never client names (HIPAA)
 
         switch (type) {
           case "high_severity_behavior":
@@ -79,41 +95,48 @@ export async function POST(req: Request) {
             shouldSend = true;
             title = "⚠️ High Severity Behavior";
             body = `${data.behavior_name} (Level ${data.severity_level}) recorded for ${data.client_name}`;
+            pushBody = "A high-severity behavior was recorded. Open the app for details.";
             break;
           case "session_submitted":
             if (!pref.notify_session_submitted) return null;
             shouldSend = true;
             title = "📋 Session Note Submitted";
             body = `${data.staff_name} submitted a session note for ${data.client_name}`;
+            pushBody = "A session note was submitted.";
             break;
           case "target_mastered":
             if (!pref.notify_target_mastered) return null;
             shouldSend = true;
             title = "🎯 Target Mastered!";
             body = `${data.client_name} mastered ${data.target_name} at ${data.accuracy}% accuracy`;
+            pushBody = "A target was mastered! Open the app to see it.";
             break;
           case "missed_session":
             if (!pref.notify_missed_session) return null;
             shouldSend = true;
             title = "⚠️ Session Cancelled";
             body = `Session for ${data.client_name} was marked cancelled`;
+            pushBody = "A session was cancelled. Open the app for details.";
             break;
           case "session_reminder":
             shouldSend = true;
             title = "📅 Session Starting Soon";
             body = `Your session with ${data.client_name} starts in 30 minutes`;
+            pushBody = "You have a session starting in 30 minutes.";
             break;
           case "schedule_change":
             if (!pref.notify_schedule_change) return null;
             shouldSend = true;
             title = "📅 Schedule Change";
             body = data.message ?? "Your schedule has been updated";
+            pushBody = "Your schedule has been updated.";
             break;
           case "team_chat":
             if (!pref.notify_team_chat) return null;
             shouldSend = true;
             title = "💬 New Team Message";
             body = `${data.sender_name}: ${data.message?.slice(0, 80)}`;
+            pushBody = "You have a new team message.";
             break;
         }
 
@@ -135,7 +158,7 @@ export async function POST(req: Request) {
         }
 
         // Send push notification
-        const result = await sendExpoPushNotification(pref.expo_push_token, title, body, { type, client_id });
+        const result = await sendExpoPushNotification(pref.expo_push_token, title, pushBody || body, { type, client_id });
 
         // Log it
         await supabase.from("notification_log").insert({

@@ -150,7 +150,8 @@ export async function POST(request: NextRequest) {
     let smsResult: 'sent' | 'skipped' | 'failed' = 'skipped';
     if (inviteGuardian !== false && client.guardian_phone) {
       const joinUrl = `${process.env.NEXT_PUBLIC_APP_URL}/telehealth/join/${guestToken}`;
-      const message = `${client.guardian_name ? client.guardian_name + ', ' : ''}your ABA AI telehealth session for ${client.full_name} is ready. Join here: ${joinUrl}`;
+      // No names in texts: SMS isn't covered by a BAA yet, so keep it to the minimum (HIPAA).
+      const message = `Your ABA AI telehealth session is ready. Join here: ${joinUrl}`;
 
       try {
         const smsRes = await fetch(`${process.env.NEXT_PUBLIC_APP_URL}/api/sms/send`, {
@@ -175,7 +176,7 @@ export async function POST(request: NextRequest) {
       if (otherStaffIds.length > 0) {
         await sendPushToUsers(otherStaffIds, {
           title: 'Telehealth session started',
-          body: `${client.full_name}'s telehealth session is starting now.`,
+          body: "A telehealth session is starting now. Tap to join.",  // no client name in pushes (HIPAA)
           url: `/dashboard/telehealth/room/${roomName}?sessionId=${session.id}`,
         });
       }
