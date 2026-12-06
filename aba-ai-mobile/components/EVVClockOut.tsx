@@ -9,6 +9,8 @@ import { supabase } from "../lib/supabase";
 import { useEVV } from "../lib/EVVContext";
 import ClientHours from "./ClientHours";
 import { useRole } from "../lib/RoleContext";
+import { router } from "expo-router";
+import { cachedQuery } from "../lib/offline";
 
 const BILLING_CODES = [
   { code: "97153", label: "97153 · Direct therapy (RBT)" },
@@ -123,9 +125,21 @@ export default function EVVClockOut({ visible, onClose, onComplete, behaviorsCou
     setLocationChecking(false);
   }
 
+  // The client's full program, so the summary can show what was and wasn't tracked.
+  const [program, setProgram] = useState<{ behaviors: { id: string; name: string }[]; targets: { id: string; program_name: string; target_name: string }[] }>({ behaviors: [], targets: [] });
+
   useEffect(() => {
     if (visible && activeSession) loadDraft(activeSession.id).then(d => setDraft(d && d.clientId === activeSession.client_id ? d : null));
   }, [visible, step, activeSession?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!visible || !activeSession) return;
+    const cid = activeSession.client_id;
+    Promise.all([
+      cachedQuery<any[]>(`summary_beh_${cid}`, supabase.from("custom_behaviors").select("id, name").eq("client_id", cid).eq("is_active", true).order("display_order")),
+      cachedQuery<any[]>(`summary_tgt_${cid}`, supabase.from("skill_targets").select("id, program_name, target_name").eq("client_id", cid).eq("is_active", true).order("display_order")),
+    ]).then(([b, t]) => setProgram({ behaviors: b.data ?? [], targets: t.data ?? [] }));
+  }, [visible, activeSession?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function completeEVV() {
     if (!activeSession) return;
@@ -441,21 +455,47 @@ if (endAdjusted) {
               <ClientHours clientId={activeSession.client_id} sessionMinutes={Math.round(elapsed / 60)} />
               {(() => {
                 const sum = draftSummary(draft);
+                const behCount = (id: string, name: string) => {
+                  const rows = (draft?.behaviorEntries ?? []).filter(b => b.behaviorId === id);
+                  const abc = (draft?.abcEntries ?? []).filter(a => a.behaviorId === id || (!a.behaviorId && a.behaviorName === name)).length;
+                  const total = rows.reduce((n, r) => n + r.frequency, 0) + abc;
+                  const detail = rows.filter(r => r.severityLabel).map(r => `${r.severityLabel} ×${r.frequency}`).join(", ");
+                  return { total, detail: [detail, abc ? `ABC ×${abc}` : ""].filter(Boolean).join(" · ") };
+                };
+                const tgtStats = (id: string) => {
+                  const t = (draft?.trialEntries ?? []).filter(x => x.targetId === id);
+                  const correct = t.filter(x => x.result === "correct").length;
+                  return { n: t.length, pct: t.length ? Math.round((correct / t.length) * 100) : 0 };
+                };
+                const row = (done: boolean) => ({ fontSize: 13, color: done ? "#166534" : "#6b7280", marginBottom: 3 });
                 return (
-                  <View style={{ backgroundColor: sum.any ? "#eff6ff" : "#fefce8", borderRadius: 12, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: sum.any ? "#bfdbfe" : "#fde68a" }}>
-                    <Text style={{ fontSize: 12, fontWeight: "700", color: "#1f2937", marginBottom: 6 }}>Data recorded this visit</Text>
-                    {sum.any ? (
-                      <>
-                        <Text style={{ fontSize: 13, color: "#374151" }}>🧠 Behaviors: {sum.behaviors}  ·  📝 ABC: {sum.abc}  ·  🎯 Trials: {sum.trials}</Text>
-                        <Text style={{ fontSize: 13, color: "#374151", marginTop: 2 }}>🛠 Interventions: {sum.interventions}  ·  🗒 Note: {sum.hasNotes ? "written" : "none"}</Text>
-                        {draft?.behaviorEntries.slice(0, 4).map(b => (
-                          <Text key={`${b.behaviorId}-${b.severityId}`} style={{ fontSize: 12, color: "#6b7280" }}>• {b.behaviorName}{b.severityLabel ? ` (${b.severityLabel})` : ""} ×{b.frequency}</Text>
-                        ))}
-                        <Text style={{ fontSize: 11, color: "#2563eb", marginTop: 6 }}>Saves with this visit when you submit.</Text>
-                      </>
-                    ) : (
-                      <Text style={{ fontSize: 12, color: "#92400e" }}>No session data recorded. To add some, close this and use the Session tab before submitting, or add it to the visit afterward.</Text>
-                    )}
+                  <View style={{ backgroundColor: "#fff", borderRadius: 12, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: "#e5e7eb" }}>
+                    <Text style={{ fontSize: 13, fontWeight: "800", color: "#111827", marginBottom: 8 }}>What was tracked this visit</Text>
+
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: "#6b7280", marginBottom: 4 }}>BEHAVIORS</Text>
+                    {program.behaviors.length === 0 && <Text style={row(false)}>No behaviors set up for this client.</Text>}
+                    {program.behaviors.map(b => {
+                      const c = behCount(b.id, b.name);
+                      return <Text key={b.id} style={row(c.total > 0)}>{c.total > 0 ? "✓" : "○"} {b.name}: {c.total > 0 ? `${c.total}${c.detail ? ` (${c.detail})` : ""}` : "0 recorded"}</Text>;
+                    })}
+
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: "#6b7280", marginTop: 8, marginBottom: 4 }}>SKILL ACQUISITION</Text>
+                    {program.targets.length === 0 && <Text style={row(false)}>No skill targets set up for this client.</Text>}
+                    {program.targets.map(t => {
+                      const st = tgtStats(t.id);
+                      return <Text key={t.id} style={row(st.n > 0)}>{st.n > 0 ? "✓" : "○"} {t.program_name}: {t.target_name}: {st.n > 0 ? `${st.n} trials, ${st.pct}% correct` : "not run"}</Text>;
+                    })}
+                    {(draft?.trials.length ?? 0) > 0 && <Text style={row(true)}>✓ DTT ({draft?.trialProgram || "program"}): {draft?.trials.length} trials</Text>}
+
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: "#6b7280", marginTop: 8, marginBottom: 4 }}>NOTE & INTERVENTIONS</Text>
+                    <Text style={row(sum.interventions > 0)}>{sum.interventions > 0 ? "✓" : "○"} Interventions: {sum.interventions > 0 ? draft?.interventions.join(", ") : "none selected"}</Text>
+                    <Text style={row(sum.hasNotes)}>{sum.hasNotes ? "✓" : "○"} Session note: {sum.hasNotes ? "written" : "not written"}</Text>
+
+                    <TouchableOpacity onPress={() => { onClose(); router.push("/(tabs)/session"); }}
+                      style={{ marginTop: 10, borderWidth: 1, borderColor: "#2563eb", borderRadius: 10, paddingVertical: 10, alignItems: "center" }}>
+                      <Text style={{ color: "#2563eb", fontWeight: "700" }}>＋ Add more data before submitting</Text>
+                    </TouchableOpacity>
+                    <Text style={{ fontSize: 11, color: "#2563eb", marginTop: 6, textAlign: "center" }}>Everything above saves with this visit when you submit.</Text>
                   </View>
                 );
               })()}

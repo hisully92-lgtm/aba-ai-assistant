@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
 import {
   View, Text, StyleSheet, ScrollView,
   TouchableOpacity, TextInput, Alert, ActivityIndicator, Modal
@@ -111,7 +112,8 @@ export default function SessionScreen() {
   // saved when the visit is ended (End Visit & Review -> clock-out).
   const { activeSession, elapsed, cancelActiveSession } = useEVV();
   const [liveMode, setLiveMode] = useState(false);
-  const [liveDismissed, setLiveDismissed] = useState(false);
+  // Which visit the user chose to step away from (so a NEW visit always opens automatically).
+  const [liveDismissedFor, setLiveDismissedFor] = useState<string | null>(null);
   const [showClockOut, setShowClockOut] = useState(false);
   const [draftLoaded, setDraftLoaded] = useState(false);
 
@@ -236,11 +238,19 @@ export default function SessionScreen() {
     await loadPrograms(activeSession.client_id);
   }
 
-  // Open the live visit automatically when there is one.
+  // Open the live visit automatically: when one starts, and every time this tab is opened
+  // (including from Home's "Log Behavior" / "Log Trial"), unless the user stepped away from it.
+  function shouldOpenLive() {
+    return !!activeSession && !loading && !liveMode && liveDismissedFor !== activeSession.id
+      && !(screen === "session" && selectedEVV); // don't interrupt adding data to a past visit
+  }
   useEffect(() => {
-    if (activeSession && !liveDismissed && !loading && screen === "clients") enterLive();
+    if (shouldOpenLive()) enterLive();
     if (!activeSession && liveMode && !showClockOut) { setLiveMode(false); setDraftLoaded(false); }
   }, [activeSession?.id, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+  useFocusEffect(useCallback(() => {
+    if (shouldOpenLive()) enterLive();
+  }, [activeSession?.id, loading, liveMode, liveDismissedFor, screen, selectedEVV])); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the live visit's data on the phone as it's recorded.
   useEffect(() => {
@@ -412,7 +422,7 @@ export default function SessionScreen() {
         {success && <View style={s.successBanner}><Text style={s.successText}>✓ Session saved successfully!</Text></View>}
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
           {activeSession && (
-            <TouchableOpacity onPress={() => { setLiveDismissed(false); enterLive(); }}
+            <TouchableOpacity onPress={() => { setLiveDismissedFor(null); enterLive(); }}
               style={{ backgroundColor: "#dcfce7", borderRadius: 12, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: "#86efac" }}>
               <Text style={{ fontWeight: "800", color: "#166534" }}>🟢 Live visit: {activeSession.client_name}</Text>
               <Text style={{ fontSize: 12, color: "#166534", marginTop: 2 }}>Tap to keep recording data for this visit</Text>
@@ -492,7 +502,7 @@ export default function SessionScreen() {
     <View style={s.container}>
       <AppHeader title={`${selectedClient?.full_name ?? "Session"}`} />
       <TouchableOpacity style={s.backBtn} onPress={() => {
-        if (liveMode) { setLiveDismissed(true); setLiveMode(false); setScreen("clients"); }
+        if (liveMode) { setLiveDismissedFor(activeSession?.id ?? null); setLiveMode(false); setScreen("clients"); }
         else { setScreen("evv"); setSelectedEVV(null); }
       }}>
         <Text style={s.backBtnText}>{liveMode ? "‹ All clients (your data is kept)" : "‹ Back to Sessions"}</Text>
@@ -873,7 +883,7 @@ export default function SessionScreen() {
             <Text style={s.saveHint}>Review this data, sign, and submit the EVV. The data saves with the visit.</Text>
             <TouchableOpacity style={{ alignItems: "center", marginTop: 12 }}
               onPress={() => activeSession && promptCancelVisit(activeSession.client_name, cancelActiveSession, () => {
-                setLiveMode(false); setLiveDismissed(false); setDraftLoaded(false); resetData(); setSelectedClient(null); setScreen("clients");
+                setLiveMode(false); setLiveDismissedFor(null); setDraftLoaded(false); resetData(); setSelectedClient(null); setScreen("clients");
               })}>
               <Text style={{ color: "#6b7280", textDecorationLine: "underline", fontSize: 13 }}>Cancel visit</Text>
             </TouchableOpacity>
@@ -895,7 +905,7 @@ export default function SessionScreen() {
         visible={showClockOut}
         onClose={() => setShowClockOut(false)}
         onComplete={() => {
-          setShowClockOut(false); setLiveMode(false); setLiveDismissed(false); setDraftLoaded(false);
+          setShowClockOut(false); setLiveMode(false); setLiveDismissedFor(null); setDraftLoaded(false);
           resetData(); setSelectedClient(null); setScreen("clients");
         }}
         behaviorsCount={behaviorEntries.reduce((sum, e) => sum + e.frequency, 0) + abcEntries.length}
