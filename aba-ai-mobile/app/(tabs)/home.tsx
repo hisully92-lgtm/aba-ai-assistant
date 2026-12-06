@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   View, Text, StyleSheet, ScrollView, Modal,
   TouchableOpacity, Alert, ActivityIndicator, TextInput
@@ -7,7 +7,7 @@ import * as Location from "expo-location";
 import { supabase } from "../../lib/supabase";
 import AppHeader from "../../components/AppHeader";
 import { getCachedClients } from "../../lib/offline";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import EVVClockIn from "../../components/EVVClockIn";
 import { useEVV } from "../../lib/EVVContext";
 import EVVClockOut from "../../components/EVVClockOut";
@@ -84,6 +84,12 @@ export default function HomeScreen() {
   const [clockingOut, setClockingOut] = useState(false);
 
   useEffect(() => { init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Refresh every time Home is opened (e.g. after ending a visit on the Session tab).
+  useFocusEffect(useCallback(() => {
+    init();
+    const t = setInterval(() => getPendingCount().then(setPendingUploads), 5000);
+    return () => clearInterval(t);
+  }, [])); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function init() {
     // Works offline: saved login + last-loaded copies of everything below.

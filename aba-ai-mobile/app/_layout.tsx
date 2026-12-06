@@ -98,7 +98,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       wasOffline = !online;
     });
     const appSub = AppState.addEventListener("change", st => { if (st === "active") syncAll(); });
-    return () => { netSub(); appSub.remove(); };
+    // Safety net: keep retrying every 30 seconds (does nothing when there's nothing to upload).
+    const timer = setInterval(syncAll, 30000);
+    return () => { netSub(); appSub.remove(); clearInterval(timer); };
   }, []);
 
   // Apply a published update right when the app opens (instead of on the next restart).

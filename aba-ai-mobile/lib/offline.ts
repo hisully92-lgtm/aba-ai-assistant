@@ -21,7 +21,9 @@ export type QueuedEntry = {
 // CHECK CONNECTION
 export async function isOnline(): Promise<boolean> {
   const state = await NetInfo.fetch();
-  return state.isConnected === true && state.isInternetReachable === true;
+  // Right after signal returns, phones report "reachable: unknown" (null) for a few seconds.
+  // Only a definite "not reachable" counts as offline; a failed upload is simply retried.
+  return state.isConnected === true && state.isInternetReachable !== false;
 }
 
 // SAVE TO CACHE
