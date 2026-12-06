@@ -49,7 +49,7 @@ export default function HistoryPage() {
         .eq("created_by", user.id)
         .order("created_at", { ascending: false })
         .limit(100),
-      supabase.from("behaviors")
+      supabase.from("behavior_records")
         .select("id, client_id, behavior_name, staff_member, intensity, created_at")
         .eq("created_by", user.id)
         .order("created_at", { ascending: false })

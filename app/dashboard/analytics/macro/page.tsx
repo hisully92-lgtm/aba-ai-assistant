@@ -161,7 +161,7 @@ export default function MacroAnalyticsPage() {
       { data: promptLogs },
     ] = await Promise.all([
       supabase.from("sessions").select("*").gte("created_at", startStr),
-      supabase.from("behaviors").select("*").gte("created_at", startStr),
+      supabase.from("behavior_records").select("*").gte("created_at", startStr),
       supabase.from("programs").select("*").gte("created_at", startStr),
       supabase.from("client_goals").select("*"),
       supabase

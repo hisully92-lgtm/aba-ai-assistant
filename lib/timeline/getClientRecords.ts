@@ -21,7 +21,7 @@ export async function getClientRecords(clientId: string): Promise<TimelineItem[]
       .eq("client_id", clientId),
 
     supabase
-      .from("behaviors")
+      .from("behavior_records")
       .select("id, behavior_name, created_at")
       .eq("created_by", user.id)
       .eq("client_id", clientId),

@@ -46,7 +46,7 @@ export default function AITreatmentPlansPage() {
 
     const [{ data: sessions }, { data: behaviors }, { data: programs }] = await Promise.all([
       supabase.from("sessions").select("behaviors_observed, programs_targeted, client_response").eq("client_id", selectedClientId).order("created_at", { ascending: false }).limit(10),
-      supabase.from("behaviors").select("behavior_name, function_hypothesis, intervention_used").eq("client_id", selectedClientId).order("created_at", { ascending: false }).limit(10),
+      supabase.from("behavior_records").select("behavior_name, function_hypothesis, intervention_used").eq("client_id", selectedClientId).order("created_at", { ascending: false }).limit(10),
       supabase.from("programs").select("program_name, prompt_level, mastery_criteria, trial_data").eq("client_id", selectedClientId).order("created_at", { ascending: false }).limit(10),
     ]);
 

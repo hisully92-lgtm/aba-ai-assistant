@@ -34,7 +34,7 @@ async function notifyTimerComplete(label: string) {
     fetch("/api/push/notify-timer", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ label, url: "/app/timers" }),
+      body: JSON.stringify({ label, url: "/dashboard/timers" }),
     }).catch(() => {});
   } catch {}
 }

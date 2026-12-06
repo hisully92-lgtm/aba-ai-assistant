@@ -63,7 +63,7 @@ export default function BehaviorsPage() {
     // RLS handles role-based filtering — no created_by filter needed
     const [{ data: clientData }, { data: behaviorData }] = await Promise.all([
       supabase.from("clients").select("id, full_name").order("full_name"),
-      supabase.from("behaviors").select("*").order("created_at", { ascending: false }),
+      supabase.from("behavior_records").select("*").order("created_at", { ascending: false }),
     ]);
 
     setClients(clientData ?? []);

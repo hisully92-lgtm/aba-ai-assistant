@@ -20,7 +20,7 @@ export async function getGlobalHistory(): Promise<HistoryItem[]> {
       .eq("created_by", user.id),
 
     supabase
-      .from("behaviors")
+      .from("behavior_records")
       .select("id, behavior_name, created_at")
       .eq("created_by", user.id),
 

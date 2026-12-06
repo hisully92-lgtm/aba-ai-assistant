@@ -25,7 +25,7 @@ export default function BehaviorHistoryPage() {
       if (!user) return;
 
       const { data } = await supabase
-        .from("behaviors")
+        .from("behavior_records")
         .select("id, behavior_name, intervention_used, replacement_behavior, function_hypothesis, created_at")
         .eq("created_by", user.id)
         .order("created_at", { ascending: false });

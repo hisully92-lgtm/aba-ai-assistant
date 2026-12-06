@@ -32,7 +32,7 @@ export async function getClientTimelineFlat(
       .select("id, client_name, created_at")
       .eq("client_id", clientId),
     supabase
-      .from("behaviors")
+      .from("behavior_records")
       .select("id, behavior_name, created_at")
       .eq("client_id", clientId),
     supabase

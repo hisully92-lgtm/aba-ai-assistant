@@ -99,7 +99,7 @@ export default function ClientDetailPage({ params }: { params: any }) {
       supabase.from("client_goals")
         .select("id, goal_name, domain, current_performance, target, status")
         .eq("client_id", clientId).order("created_at", { ascending: false }),
-      supabase.from("behaviors")
+      supabase.from("behavior_records")
         .select("id, behavior_name, frequency, recording_method, created_at")
         .eq("client_id", clientId).order("created_at", { ascending: false }).limit(20),
       supabase.from("client_intake")

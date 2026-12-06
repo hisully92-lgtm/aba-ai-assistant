@@ -138,7 +138,7 @@ export default function AnalyticsDashboard() {
     ] = await Promise.all([
       supabase.from("clients").select("*", { count: "exact", head: true }),
       supabase.from("sessions").select("*", { count: "exact", head: true }).gte("created_at", start),
-      supabase.from("behaviors").select("*", { count: "exact", head: true }).gte("created_at", start),
+      supabase.from("behavior_records").select("*", { count: "exact", head: true }).gte("created_at", start),
       supabase.from("programs").select("*", { count: "exact", head: true }).gte("created_at", start),
       supabase.from("incident_reports").select("*", { count: "exact", head: true }).gte("created_at", start),
       supabase.from("client_goals").select("status, domain"),
@@ -187,7 +187,7 @@ export default function AnalyticsDashboard() {
     const [{ data: programs }, { data: behaviors }, { data: sessions }, { data: prompts }] =
       await Promise.all([
         supabase.from("programs").select("*").eq("client_id", selectedClientId).gte("created_at", start),
-        supabase.from("behaviors").select("*").eq("client_id", selectedClientId).gte("created_at", start),
+        supabase.from("behavior_records").select("*").eq("client_id", selectedClientId).gte("created_at", start),
         supabase.from("sessions").select("*").eq("client_id", selectedClientId).gte("created_at", start),
         supabase.from("prompt_fading_logs").select("*").eq("client_id", selectedClientId).gte("session_date", start),
       ]);
@@ -273,7 +273,7 @@ export default function AnalyticsDashboard() {
 
   async function loadBehaviorData() {
     const { data } = await supabase
-      .from("behaviors")
+      .from("behavior_records")
       .select("*")
       .eq("client_id", selectedClientId);
 

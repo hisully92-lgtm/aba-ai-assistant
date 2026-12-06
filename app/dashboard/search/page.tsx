@@ -57,7 +57,7 @@ export default function SearchPage() {
     ] = await Promise.all([
       supabase.from("clients").select("id, full_name, diagnosis").ilike("full_name", `%${q}%`).limit(5),
       supabase.from("sessions").select("id, client_id, note, created_at").ilike("note", `%${q}%`).limit(5),
-      supabase.from("behaviors").select("id, behavior_name, client_id, created_at").ilike("behavior_name", `%${q}%`).limit(5),
+      supabase.from("behavior_records").select("id, behavior_name, client_id, created_at").ilike("behavior_name", `%${q}%`).limit(5),
       supabase.from("programs").select("id, program_name, client_id, created_at").ilike("program_name", `%${q}%`).limit(5),
       supabase.from("client_goals").select("id, goal_name, client_id, status").ilike("goal_name", `%${q}%`).limit(5),
       supabase.from("incident_reports").select("id, incident_type, client_id, created_at").ilike("incident_type", `%${q}%`).limit(3),

@@ -54,7 +54,7 @@ export default function AIParentSummaryPage() {
 
     const [{ data: sessions }, { data: behaviors }, { data: programs }] = await Promise.all([
       supabase.from("sessions").select("date, behaviors_observed, programs_targeted, client_response, notes, soap_plan").eq("client_id", selectedClientId).gte("created_at", startDate).order("date", { ascending: false }),
-      supabase.from("behaviors").select("behavior_name, intensity, frequency, intervention_used").eq("client_id", selectedClientId).gte("created_at", startDate),
+      supabase.from("behavior_records").select("behavior_name, intensity, frequency, intervention_used").eq("client_id", selectedClientId).gte("created_at", startDate),
       supabase.from("programs").select("program_name, trial_data, mastery_criteria, prompt_level").eq("client_id", selectedClientId).gte("created_at", startDate),
     ]);
 

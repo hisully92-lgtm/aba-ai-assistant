@@ -35,7 +35,7 @@ export default function StaffPerformancePage() {
       (profileData ?? []).map(async (p: any) => {
         const [{ count: sessionCount }, { count: behaviorCount }, { data: supervisionData }, { data: fidelityData }] = await Promise.all([
           supabase.from("sessions").select("*", { count: "exact", head: true }).eq("created_by", p.id),
-          supabase.from("behaviors").select("*", { count: "exact", head: true }).eq("created_by", p.id),
+          supabase.from("behavior_records").select("*", { count: "exact", head: true }).eq("created_by", p.id),
           supabase.from("supervision_logs").select("duration_minutes").eq("supervisee_id", p.id),
           supabase.from("program_fidelity").select("overall_score").eq("staff_id", p.id),
         ]);

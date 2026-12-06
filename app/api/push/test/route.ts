@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
   await sendPushToUsers([user.id], {
     title: "Test Notification",
     body: "If you're seeing this, push notifications are working!",
-    url: "/app/home",
+    url: "/dashboard",
   });
 
   return NextResponse.json({ success: true });

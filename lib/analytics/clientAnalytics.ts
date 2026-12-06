@@ -13,7 +13,7 @@ export async function getClientAnalytics(clientId: string) {
     .eq("client_id", clientId);
 
   const { data: behaviors } = await supabase
-    .from("behaviors")
+    .from("behavior_records")
     .select("created_at")
     .eq("client_id", clientId);
 
