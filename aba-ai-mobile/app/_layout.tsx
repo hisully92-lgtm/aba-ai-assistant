@@ -4,6 +4,9 @@ import { supabase } from "../lib/supabase";
 import { TimerProvider } from "../lib/TimerContext";
 import { EVVProvider } from "../lib/EVVContext";
 import { prefetchForOffline, syncQueue } from "../lib/offline";
+import { syncPendingVisits } from "../lib/offlineVisits";
+import NetInfo from "@react-native-community/netinfo";
+import { AppState } from "react-native";
 import * as Linking from "expo-linking";
 import * as Updates from "expo-updates";
 import { RoleProvider, loadRole } from "../lib/RoleContext";
@@ -84,6 +87,20 @@ async function setupNotifications() {
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // Upload anything saved offline: at start, when signal returns, and when the app is reopened.
+  useEffect(() => {
+    const syncAll = () => { syncPendingVisits().catch(() => {}); syncQueue().catch(() => {}); };
+    syncAll();
+    let wasOffline = false;
+    const netSub = NetInfo.addEventListener(state => {
+      const online = !!state.isConnected && state.isInternetReachable !== false;
+      if (online && wasOffline) syncAll();
+      wasOffline = !online;
+    });
+    const appSub = AppState.addEventListener("change", st => { if (st === "active") syncAll(); });
+    return () => { netSub(); appSub.remove(); };
+  }, []);
+
   // Apply a published update right when the app opens (instead of on the next restart).
   useEffect(() => {
     if (__DEV__ || !Updates.isEnabled) return;

@@ -7,6 +7,8 @@ import * as Location from "expo-location";
 import { supabase } from "../lib/supabase";
 import { useEVV } from "../lib/EVVContext";
 import ClientHours from "./ClientHours";
+import { cachedQuery, isOnline } from "../lib/offline";
+import { newId, queueClockIn } from "../lib/offlineVisits";
 
 type Client = { id: string; full_name: string };
 type ClientLocation = { id: string; name: string; address: string; city: string; state: string; latitude: number; longitude: number; is_primary: boolean };
@@ -74,8 +76,8 @@ export default function EVVClockIn({ visible, onClose, onComplete, clients, comp
 
   async function selectClient(client: Client) {
     setSelectedClient(client);
-    const { data } = await supabase.from("client_locations").select("*")
-      .eq("client_id", client.id).order("is_primary", { ascending: false });
+    const { data } = await cachedQuery<any[]>(`client_locations_${client.id}`, supabase.from("client_locations").select("*")
+      .eq("client_id", client.id).order("is_primary", { ascending: false }));
     setClientLocations(data ?? []);
     setStep("location");
     return data ?? [];
@@ -120,7 +122,7 @@ export default function EVVClockIn({ visible, onClose, onComplete, clients, comp
     }
 
     try {
-      const { data, error } = await supabase.from("time_entries").insert({
+      const payload = {
         company_id: companyId,
         client_id: selectedClient.id,
         clock_in: clockInTime.toISOString(),
@@ -136,7 +138,27 @@ export default function EVVClockIn({ visible, onClose, onComplete, clients, comp
         evv_start_lon: currentLon,
         start_time_adjusted: startAdjusted,
         start_adjustment_reason: startAdjusted ? startReason : null,
-      }).select("*, clients(full_name)").single();
+      };
+
+      // No signal: start the visit on the phone; it uploads automatically later.
+      if (!(await isOnline())) {
+        const id = newId();
+        await queueClockIn(id, payload);
+        setActiveSession({
+          id, client_id: selectedClient.id, client_name: selectedClient.full_name,
+          location_name: selectedLocation.name, location_id: selectedLocation.id,
+          clock_in: clockInTime.toISOString(), start_lat: currentLat, start_lon: currentLon,
+          geofence_verified: geofenceStatus === "inside",
+          start_time_adjusted: startAdjusted, start_adjustment_reason: startAdjusted ? startReason : null,
+        });
+        Alert.alert("📶 Visit started offline", "You have no signal, so this visit is saved on your phone. It uploads automatically when you're back online.");
+        reset();
+        onComplete();
+        setSaving(false);
+        return;
+      }
+
+      const { data, error } = await supabase.from("time_entries").insert(payload).select("*, clients(full_name)").single();
 
       if (error) {
         Alert.alert("Clock In Failed", error.message);

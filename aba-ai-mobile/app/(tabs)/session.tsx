@@ -6,7 +6,7 @@ import {
 } from "react-native";
 import { supabase } from "../../lib/supabase";
 import AppHeader from "../../components/AppHeader";
-import { isOnline, addToQueue, getCachedBehaviors, getCachedTargets } from "../../lib/offline";
+import { isOnline, addToQueue, getCachedBehaviors, getCachedTargets, cachedQuery, getCurrentUser } from "../../lib/offline";
 import { useEVV } from "../../lib/EVVContext";
 import EVVClockOut from "../../components/EVVClockOut";
 import { promptCancelVisit } from "../../lib/cancelVisitPrompt";
@@ -124,21 +124,20 @@ export default function SessionScreen() {
   useEffect(() => { init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function init() {
-    const { data: auth } = await supabase.auth.getUser();
-    const user = auth?.user;
-    if (!user) return;
+    const user = await getCurrentUser();   // works offline
+    if (!user) { setLoading(false); return; }
     setUserId(user.id);
 
-    const { data: companyUser } = await supabase
+    const { data: companyUser } = await cachedQuery<any>(`company_${user.id}`, supabase
       .from("company_users").select("company_id")
-      .eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle();
+      .eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle());
     setCompanyId(companyUser?.company_id ?? "");
 
     // Load only assigned clients
-    const { data: assignments } = await supabase
+    const { data: assignments } = await cachedQuery<any[]>(`assignments_${user.id}`, supabase
       .from("assignments")
       .select("client_id, clients(id, full_name)")
-      .eq("rbt_id", user.id);
+      .eq("rbt_id", user.id));
 
     const assignedClients: Client[] = (assignments ?? [])
       .map((a: any) => a.clients)

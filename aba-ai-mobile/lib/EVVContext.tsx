@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { supabase } from "./supabase";
 import { clearDraft } from "./sessionDraft";
+import { getCurrentUser, isOnline } from "./offline";
+import { storeActiveSession, getStoredActiveSession, isClockInPending, dropPendingClockIn } from "./offlineVisits";
 
 export type ActiveSession = {
   id: string;
@@ -34,7 +36,12 @@ export function useEVV() {
 }
 
 export function EVVProvider({ children }: { children: React.ReactNode }) {
-  const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
+  const [activeSession, setActiveSessionState] = useState<ActiveSession | null>(null);
+  // Every change is also kept on the phone, so an active visit survives restarts with no signal.
+  const setActiveSession = useCallback((s: ActiveSession | null) => {
+    setActiveSessionState(s);
+    storeActiveSession(s);
+  }, []);
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
@@ -50,17 +57,24 @@ export function EVVProvider({ children }: { children: React.ReactNode }) {
   }, [activeSession]);
 
   const refreshSession = useCallback(async () => {
-    const { data: auth } = await supabase.auth.getUser();
-    const user = auth?.user;
+    const user = await getCurrentUser();
     if (!user) return;
+    const stored: ActiveSession | null = await getStoredActiveSession();
 
-    const { data } = await supabase
+    // Offline, or the visit was clocked in offline and hasn't uploaded yet: trust the phone's copy.
+    if (!(await isOnline()) || (stored && await isClockInPending(stored.id))) {
+      setActiveSessionState(stored);
+      return;
+    }
+
+    const { data, error } = await supabase
       .from("time_entries")
       .select("*, clients(full_name)")
       .eq("created_by", user.id)
       .is("clock_out", null)
       .limit(1)
       .maybeSingle();
+    if (error) { setActiveSessionState(stored); return; }
 
     if (data) {
       setActiveSession({
@@ -79,10 +93,18 @@ export function EVVProvider({ children }: { children: React.ReactNode }) {
     } else {
       setActiveSession(null);
     }
-  }, []);
+  }, [setActiveSession]);
 
   const cancelActiveSession = useCallback(async (reason: string) => {
     if (!activeSession) return { ok: true };
+    // Clocked in offline and never uploaded: just drop it from the phone.
+    if (await isClockInPending(activeSession.id)) {
+      await dropPendingClockIn(activeSession.id);
+      await clearDraft(activeSession.id);
+      setActiveSession(null);
+      return { ok: true };
+    }
+    if (!(await isOnline())) return { ok: false, error: "Cancelling needs a connection. Try again when you have signal, or end the visit instead." };
     // Close the clock-in record with 0 minutes and the reason, so there's an audit trail
     // but nothing counts as a visit, toward hours, or toward billing.
     const { error } = await supabase.from("time_entries").update({
@@ -95,7 +117,7 @@ export function EVVProvider({ children }: { children: React.ReactNode }) {
     await clearDraft(activeSession.id);
     setActiveSession(null);
     return { ok: true };
-  }, [activeSession]);
+  }, [activeSession, setActiveSession]);
 
   return (
     <EVVContext.Provider value={{ activeSession, setActiveSession, refreshSession, elapsed, cancelActiveSession }}>

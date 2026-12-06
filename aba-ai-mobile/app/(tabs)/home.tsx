@@ -12,6 +12,8 @@ import EVVClockIn from "../../components/EVVClockIn";
 import { useEVV } from "../../lib/EVVContext";
 import EVVClockOut from "../../components/EVVClockOut";
 import { promptCancelVisit } from "../../lib/cancelVisitPrompt";
+import { cachedQuery, getCurrentUser } from "../../lib/offline";
+import { getPendingCount, syncPendingVisits } from "../../lib/offlineVisits";
 
 type Client = { id: string; full_name: string };
 type ClientLocation = { id: string; name: string; address: string; city: string; state: string; latitude: number; longitude: number; is_primary: boolean };
@@ -46,6 +48,8 @@ export default function HomeScreen() {
   const { activeSession, elapsed, refreshSession, cancelActiveSession } = useEVV();
   const [showEVVClockIn, setShowEVVClockIn] = useState(false);
   const [preselectClientId, setPreselectClientId] = useState<string | null>(null);
+  const [pendingUploads, setPendingUploads] = useState(0);
+  const [syncingNow, setSyncingNow] = useState(false);
   const [showEVVClockOut, setShowEVVClockOut] = useState(false);
     const [todaySchedule, setTodaySchedule] = useState<ScheduleEntry[]>([]);
   const [userName, setUserName] = useState("");
@@ -82,14 +86,15 @@ export default function HomeScreen() {
   useEffect(() => { init(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function init() {
-    const { data: auth } = await supabase.auth.getUser();
-    const user = auth?.user;
-    if (!user) return;
+    // Works offline: saved login + last-loaded copies of everything below.
+    const user = await getCurrentUser();
+    if (!user) { setLoading(false); return; }
     setUserId(user.id);
+    getPendingCount().then(setPendingUploads);
 
     const [{ data: profile }, { data: companyUser }] = await Promise.all([
-      supabase.from("profiles").select("full_name, role").eq("id", user.id).single(),
-      supabase.from("company_users").select("company_id, role").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle(),
+      cachedQuery<any>(`profile_${user.id}`, supabase.from("profiles").select("full_name, role").eq("id", user.id).maybeSingle()),
+      cachedQuery<any>(`company_${user.id}`, supabase.from("company_users").select("company_id, role").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle()),
     ]);
 
     setUserName(profile?.full_name ?? "");
@@ -100,12 +105,10 @@ export default function HomeScreen() {
 
     // Load clients
     let clientData: Client[] = [];
-    try {
-      const { data } = await supabase.from("clients").select("id, full_name")
-        .eq("company_id", companyUser?.company_id);
-      clientData = data ?? [];
-    } catch {
-      clientData = await getCachedClients();
+    {
+      const { data } = await cachedQuery<Client[]>(`home_clients_${companyUser?.company_id}`, supabase.from("clients").select("id, full_name")
+        .eq("company_id", companyUser?.company_id));
+      clientData = data ?? (await getCachedClients());
     }
     setClients(clientData);
 
@@ -117,10 +120,10 @@ export default function HomeScreen() {
       const [{ data: entry }, { data: sessions }, { data: schedule }] = await Promise.all([
         supabase.from("time_entries").select("*")
           .eq("created_by", user.id).is("clock_out", null).limit(1).maybeSingle(),
-        supabase.from("sessions").select("id, client_id, date, status, created_at")
-          .eq("company_id", companyUser?.company_id).eq("date", today),
-        supabase.from("schedule_entries").select("*")
-          .eq("assigned_to", user.id).eq("date", today).order("start_time"),
+        cachedQuery<any[]>(`home_sessions_${companyUser?.company_id}_${today}`, supabase.from("sessions").select("id, client_id, date, status, created_at")
+          .eq("company_id", companyUser?.company_id).eq("date", today)),
+        cachedQuery<any[]>(`home_schedule_${user.id}_${today}`, supabase.from("schedule_entries").select("*")
+          .eq("assigned_to", user.id).eq("date", today).order("start_time")),
       ]);
       entryData = entry;
       sessionData = sessions ?? [];
@@ -289,6 +292,24 @@ export default function HomeScreen() {
   behaviorsCount={0}
   trialsCount={0}
 />
+
+      {/* OFFLINE OUTBOX */}
+      {pendingUploads > 0 && (
+        <View style={{ backgroundColor: "#fef3c7", borderRadius: 12, padding: 12, marginHorizontal: 16, marginBottom: 12, borderWidth: 1, borderColor: "#fcd34d" }}>
+          <Text style={{ fontWeight: "700", color: "#92400e" }}>📶 {pendingUploads} visit{pendingUploads === 1 ? "" : "s"} saved offline, waiting to upload</Text>
+          <Text style={{ fontSize: 12, color: "#92400e", marginTop: 2 }}>They upload automatically when you have signal.</Text>
+          <TouchableOpacity disabled={syncingNow} onPress={async () => {
+            setSyncingNow(true);
+            const r = await syncPendingVisits();
+            setPendingUploads(await getPendingCount());
+            setSyncingNow(false);
+            if (r.failed > 0) Alert.alert("Some visits didn't upload yet", "Check your connection and try again. Nothing was lost.");
+            init();
+          }} style={{ marginTop: 8, alignSelf: "flex-start", backgroundColor: "#92400e", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 }}>
+            <Text style={{ color: "#fff", fontWeight: "700", fontSize: 12 }}>{syncingNow ? "Uploading…" : "Upload now"}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* TODAY'S SCHEDULE */}
       {todaySchedule.length > 0 && (

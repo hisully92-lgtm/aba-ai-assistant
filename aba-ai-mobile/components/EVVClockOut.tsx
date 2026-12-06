@@ -10,7 +10,8 @@ import { useEVV } from "../lib/EVVContext";
 import ClientHours from "./ClientHours";
 import { useRole } from "../lib/RoleContext";
 import { router } from "expo-router";
-import { cachedQuery } from "../lib/offline";
+import { cachedQuery, getCurrentUser, isOnline } from "../lib/offline";
+import { newId, queueVisit, isClockInPending, syncPendingVisits } from "../lib/offlineVisits";
 
 const BILLING_CODES = [
   { code: "97153", label: "97153 · Direct therapy (RBT)" },
@@ -153,9 +154,8 @@ export default function EVVClockOut({ visible, onClose, onComplete, behaviorsCou
     }
 
     setSaving(true);
-    const { data: auth } = await supabase.auth.getUser();
-    const user = auth?.user;
-    if (!user) return;
+    const user = await getCurrentUser();   // works offline (uses the saved login)
+    if (!user) { setSaving(false); Alert.alert("Signed out", "Please sign in again."); return; }
 
     const today = new Date().toISOString().split("T")[0];
     const endDateTime = new Date();
@@ -174,8 +174,8 @@ if (endAdjusted) {
     const duration = Math.floor((endDateTime.getTime() - new Date(activeSession.clock_in).getTime()) / 60000);
 
     try {
-      // Update time_entries with EVV data
-      await supabase.from("time_entries").update({
+      const companyId = (await cachedQuery<any>(`company_${user.id}`, supabase.from("company_users").select("company_id").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle())).data?.company_id ?? null;
+      const timeEntryUpdate = {
         clock_out: endDateTime.toISOString(),
         duration_minutes: duration,
         evv_end_lat: endLat,
@@ -193,12 +193,11 @@ if (endAdjusted) {
         guardian_unavailable_reason: guardianUnavailable ? guardianUnavailableReason : null,
         evv_complete: true,
         evv_completed_at: new Date().toISOString(),
-      }).eq("id", activeSession.id);
-
-      // Create EVV record. If it goes over the client's authorized hours, the database
-      // holds it as "pending_approval" and sends a time change request to the BCBA/supervisor.
-      const companyId = (await supabase.from("company_users").select("company_id").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle()).data?.company_id;
-      const { data: savedEvv, error: evvError } = await supabase.from("evv_records").insert({
+      };
+      // IDs are made on the phone so the visit, its data and its billing entry stay linked even offline.
+      const evvId = newId();
+      const evvPayload = {
+        id: evvId,
         company_id: companyId,
         // time_entry_id links to the billing entry made later on the website's Time Entries
         // page, so it stays empty here. (Setting it to the clock-in record broke every save.)
@@ -229,15 +228,51 @@ if (endAdjusted) {
         trials_recorded: trialsCount,
         location_name: activeSession.location_name,
         evv_status: "complete",
-      }).select("id, evv_status").maybeSingle();
+      };
+      const visitDraftAll = await loadDraft(activeSession.id);
+      const visitDraftForVisit = visitDraftAll && visitDraftAll.clientId === activeSession.client_id && draftSummary(visitDraftAll).any ? visitDraftAll : null;
+      const billingPayload = submitBilling ? {
+        id: newId(), company_id: companyId, user_id: user.id, client_id: activeSession.client_id,
+        date: today, start_time: activeSession.clock_in, end_time: endDateTime.toISOString(),
+        duration_minutes: duration, session_type: "Direct Therapy", cpt_code: effectiveCpt,
+        status: "pending", submitted_at: new Date().toISOString(),
+        location_name: activeSession.location_name, geofence_verified: activeSession.geofence_verified,
+        evv_record_id: evvId, notes: visitDraftForVisit?.notes?.trim() || null,
+      } : null;
+
+      // ── NO SIGNAL (or the visit itself started offline): save the whole visit to the phone's outbox.
+      if (!(await isOnline()) || (await isClockInPending(activeSession.id))) {
+        await queueVisit({
+          timeEntryId: activeSession.id, clientName: activeSession.client_name,
+          timeEntryUpdate, evv: evvPayload, draft: visitDraftForVisit,
+          sessionCtx: { companyId: companyId ?? "", userId: user.id, date: today, start: activeSession.clock_in, end: endDateTime.toISOString() },
+          billing: billingPayload,
+        });
+        setActiveSession(null);
+        setSaving(false);
+        onComplete();
+        syncPendingVisits();   // uploads right away if the connection just came back
+        Alert.alert(
+          "📶 Visit saved offline",
+          `${Math.floor(duration / 60)}h ${duration % 60}m visit for ${activeSession.client_name} is saved on your phone${visitDraftForVisit ? " with its session data" : ""}${billingPayload ? " and billing entry" : ""}.\n\nIt uploads automatically when you're back online. If it's over the authorized hours, it'll go to your BCBA/supervisor for approval then.`,
+          [{ text: "OK" }]
+        );
+        return;
+      }
+
+      // ── ONLINE
+      await supabase.from("time_entries").update(timeEntryUpdate).eq("id", activeSession.id);
+
+      // Create EVV record. If it goes over the client's authorized hours, the database
+      // holds it as "pending_approval" and sends a time change request to the BCBA/supervisor.
+      const { data: savedEvv, error: evvError } = await supabase.from("evv_records").insert(evvPayload).select("id, evv_status").maybeSingle();
 
       if (evvError) throw new Error(`EVV record could not be saved: ${evvError.message}`);
 
       // Save the data recorded during this visit and link it to the EVV record.
       let dataMessage = "";
-      const visitDraft = await loadDraft(activeSession.id);
-      if (visitDraft && visitDraft.clientId === activeSession.client_id && draftSummary(visitDraft).any && savedEvv?.id) {
-        const result = await persistSessionData(visitDraft, {
+      if (visitDraftForVisit && savedEvv?.id) {
+        const result = await persistSessionData(visitDraftForVisit, {
           companyId: companyId ?? "", userId: user.id, evvId: savedEvv.id, date: today,
           start: activeSession.clock_in, end: endDateTime.toISOString(),
         });
@@ -247,15 +282,8 @@ if (endAdjusted) {
 
       // Create the billing entry for this visit (status "pending" = submitted for BCBA review).
       let billingMessage = "";
-      if (submitBilling && savedEvv?.id) {
-        const { data: entry, error: billErr } = await supabase.from("time_entry_logs").insert({
-          company_id: companyId, user_id: user.id, client_id: activeSession.client_id,
-          date: today, start_time: activeSession.clock_in, end_time: endDateTime.toISOString(),
-          duration_minutes: duration, session_type: "Direct Therapy", cpt_code: effectiveCpt,
-          status: "pending", submitted_at: new Date().toISOString(),
-          location_name: activeSession.location_name, geofence_verified: activeSession.geofence_verified,
-          evv_record_id: savedEvv.id, notes: visitDraft?.notes?.trim() || null,
-        }).select("id, status").single();
+      if (billingPayload && savedEvv?.id) {
+        const { data: entry, error: billErr } = await supabase.from("time_entry_logs").insert(billingPayload).select("id, status").single();
         if (billErr) billingMessage = `\n⚠️ Billing entry not created (${billErr.message}). Submit it from the Time Entry screen.`;
         else if (entry) {
           await supabase.from("evv_records").update({ time_entry_id: entry.id }).eq("id", savedEvv.id);
