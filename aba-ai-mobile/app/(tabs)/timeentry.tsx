@@ -5,6 +5,7 @@ import {
 } from "react-native";
 import { supabase } from "../../lib/supabase";
 import AppHeader from "../../components/AppHeader";
+import VisitFixForm from "../../components/VisitFixForm";
 
 type Client = { id: string; full_name: string };
 type Authorization = {
@@ -33,7 +34,7 @@ type TimeEntryLog = {
   start_time: string; end_time: string; duration_minutes: number;
   session_type: string; cpt_code: string | null;
   drive_time_minutes: number; status: string;
-  reviewer_notes: string | null; evv_record_id: string | null;
+  reviewer_notes: string | null; evv_record_id: string | null; notes?: string | null;
   location_name: string | null; who_was_present: string[] | null;
   client_readiness: string | null; client_disposition: string | null;
   behaviors_worked_on: string[] | null; maladaptive_behaviors: string[] | null;
@@ -988,6 +989,9 @@ export default function TimeEntryScreen() {
                           <Text style={s.correctionTitle}>⚠️ Correction Required</Text>
                           <Text style={s.correctionText}>{entry.reviewer_notes}</Text>
                         </View>
+                      )}
+                      {entry.status === "needs_correction" && (
+                        <VisitFixForm entry={entry} onDone={init} />
                       )}
                     </View>
                   )}

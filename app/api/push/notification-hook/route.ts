@@ -38,7 +38,7 @@ export async function POST(req: Request) {
       kind === "session_review" ? "📋 Session review" : "🎯 Mastery advancement";
     const webUrl =
       kind === "mastery_advancement" ? "/dashboard/notifications" :
-      kind === "session_review" ? "/dashboard/time-entries" : "/dashboard/time-change-requests";
+      kind === "session_review" ? (n.metadata?.resubmitted ? "/dashboard/session-review" : "/dashboard/time-entries") : "/dashboard/time-change-requests";
 
     // Phone (Expo push)
     const { data: prefs } = await supabaseAdmin

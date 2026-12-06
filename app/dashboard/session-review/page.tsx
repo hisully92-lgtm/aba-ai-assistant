@@ -30,6 +30,7 @@ type VisitDetails = {
   session: any | null;
   behaviors: { name: string; severity: string | null; count: number }[];
   abc: { behavior: string; antecedent: string | null; consequence: string | null; notes: string | null; at: string | null }[];
+  corrections: { field: string; old_value: string | null; new_value: string | null; reason: string | null; changed_at: string }[];
   trials: { target: string; program: string; total: number; correct: number; prompted: number; incorrect: number; noResponse: number; prompts: string[] }[];
 };
 
@@ -163,7 +164,9 @@ export default function SessionReviewPage() {
       }
       trials = Object.values(agg);
     }
-    setDetails(prev => ({ ...prev, [entry.id]: { evv, session, behaviors, abc, trials } }));
+    const { data: corrections } = await supabase.from("visit_corrections")
+      .select("field, old_value, new_value, reason, changed_at").eq("time_entry_log_id", entry.id).order("changed_at");
+    setDetails(prev => ({ ...prev, [entry.id]: { evv, session, behaviors, abc, trials, corrections: corrections ?? [] } }));
   }
 
   function toggle(entry: TimeEntry) {
@@ -241,6 +244,8 @@ export default function SessionReviewPage() {
               if (!evv.guardian_signature && !evv.guardian_unavailable) missing.push("Guardian signature missing");
               if (evv.start_geofence_verified === false || evv.end_geofence_verified === false) missing.push("GPS outside the client location");
               if (evv.start_time_adjusted || evv.end_time_adjusted) missing.push("Time was adjusted");
+              if (evv.guardian_signature && evv.guardian_signed_at && evv.actual_end &&
+                  new Date(evv.guardian_signed_at).getTime() - new Date(evv.actual_end).getTime() > 30 * 60 * 1000) missing.push("Guardian signed after the visit");
             }
             if (!sessionNote?.trim()) missing.push("No session note");
             if (!v.behaviors.length && !v.abc.length && !v.trials.length) missing.push("No data collected");
@@ -282,6 +287,28 @@ export default function SessionReviewPage() {
                             <span className="font-semibold">Check before approving: </span>{missing.join(" · ")}
                           </div>
                         : <div className="bg-green-50 border border-green-200 rounded-xl p-3 text-sm text-green-800">✓ EVV, signatures, note and data are all present.</div>}
+
+                      {/* Changes the staff member made when fixing it */}
+                      {v.corrections.length > 0 && (
+                        <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+                          <p className="text-xs font-bold text-blue-700 uppercase mb-2">Changes made by staff</p>
+                          {v.corrections.map((c, i) => {
+                            const show = (val: string | null) => {
+                              if (!val) return "—";
+                              if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(val)) return fmtTime(val);
+                              return val.length > 80 ? val.slice(0, 80) + "…" : val;
+                            };
+                            return (
+                              <div key={i} className="text-sm py-1 border-b border-blue-100 last:border-0">
+                                <span className="font-semibold text-gray-800">{c.field}:</span>{" "}
+                                <span className="text-gray-500 line-through">{show(c.old_value)}</span> → <span className="text-gray-900">{show(c.new_value)}</span>
+                                {c.reason && <span className="text-xs text-gray-500"> · Reason: {c.reason}</span>}
+                                <span className="text-xs text-gray-400"> · {fmtDate(c.changed_at)} {fmtTime(c.changed_at)}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
 
                       {/* EVV */}
                       {evv && (
@@ -392,10 +419,10 @@ export default function SessionReviewPage() {
                     </>
                   )}
 
-                  {entry.reviewer_notes && (entry.status === "needs_correction" || entry.status === "approved") && (
-                    <div className={`rounded-xl p-4 border ${entry.status === "needs_correction" ? "bg-red-50 border-red-200" : "bg-green-50 border-green-200"}`}>
-                      <p className="text-xs font-bold uppercase mb-1 text-gray-600">Reviewer note</p>
-                      <p className="text-sm text-gray-800">{entry.reviewer_notes}</p>
+                  {entry.reviewer_notes && (
+                    <div className={`rounded-xl p-4 border ${entry.status === "needs_correction" ? "bg-red-50 border-red-200" : entry.status === "pending" ? "bg-blue-50 border-blue-200" : "bg-green-50 border-green-200"}`}>
+                      <p className="text-xs font-bold uppercase mb-1 text-gray-600">Review notes</p>
+                      <p className="text-sm text-gray-800 whitespace-pre-wrap">{entry.reviewer_notes}</p>
                     </div>
                   )}
 
