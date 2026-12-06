@@ -6,6 +6,9 @@ import {
 import { supabase } from "../../lib/supabase";
 import AppHeader from "../../components/AppHeader";
 import { isOnline, addToQueue, getCachedBehaviors, getCachedTargets } from "../../lib/offline";
+import { useEVV } from "../../lib/EVVContext";
+import EVVClockOut from "../../components/EVVClockOut";
+import { loadDraft, saveDraft, persistSessionData, type SessionDraft } from "../../lib/sessionDraft";
 
 type Client = { id: string; full_name: string };
 type EVVRecord = {
@@ -47,6 +50,21 @@ const INTERVENTIONS = [
   "Response blocking", "NCR", "Token economy", "Visual supports", "Prompting hierarchy"
 ];
 
+type ABCEntry = {
+  key: string; behaviorId: string | null; behaviorName: string;
+  antecedent: string; consequence: string; notes: string; at: string;
+};
+
+const COMMON_ANTECEDENTS = [
+  "Demand placed", "Transition", "Preferred item removed", "Told \"no\" / denied access",
+  "Attention diverted", "Waiting", "Alone / low attention", "Loud or busy environment",
+];
+const COMMON_CONSEQUENCES = [
+  "Demand removed / escape", "Attention given", "Item/activity given", "Redirected",
+  "Planned ignoring", "Blocked", "Prompted to replacement behavior", "Break given",
+];
+const API_URL = "https://aba-ai-assistant.com";
+
 type Screen = "clients" | "evv" | "session";
 
 export default function SessionScreen() {
@@ -69,7 +87,7 @@ export default function SessionScreen() {
   // Clinical data
   const [customBehaviors, setCustomBehaviors] = useState<CustomBehavior[]>([]);
   const [skillTargets, setSkillTargets] = useState<SkillTarget[]>([]);
-  const [activeTab, setActiveTab] = useState<"behaviors" | "skills" | "dtt">("behaviors");
+  const [activeTab, setActiveTab] = useState<"behaviors" | "abc" | "skills" | "dtt">("behaviors");
 
   // Expanded program details
   const [expandedBehavior, setExpandedBehavior] = useState<string | null>(null);
@@ -83,6 +101,18 @@ export default function SessionScreen() {
   const [activeTarget, setActiveTarget] = useState<SkillTarget | null>(null);
   const [promptModal, setPromptModal] = useState<{ target: SkillTarget; result: "correct" | "prompted" | "incorrect" | "no_response" } | null>(null);
   const [sessionNotes, setSessionNotes] = useState("");
+  const [abcEntries, setAbcEntries] = useState<ABCEntry[]>([]);
+  const [abcForm, setAbcForm] = useState({ behaviorId: "", behaviorName: "", antecedent: "", consequence: "", notes: "" });
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  // LIVE VISIT: data recorded during an active EVV visit is kept on the phone and
+  // saved when the visit is ended (End Visit & Review -> clock-out).
+  const { activeSession, elapsed } = useEVV();
+  const [liveMode, setLiveMode] = useState(false);
+  const [liveDismissed, setLiveDismissed] = useState(false);
+  const [showClockOut, setShowClockOut] = useState(false);
+  const [draftLoaded, setDraftLoaded] = useState(false);
 
   // DTT
   const [trialProgram, setTrialProgram] = useState("");
@@ -127,7 +157,7 @@ export default function SessionScreen() {
       .from("evv_records")
       .select("*")
       .eq("client_id", client.id)
-      .eq("evv_status", "complete")
+      .in("evv_status", ["complete", "pending_approval"])
       .order("actual_start", { ascending: false })
       .limit(20);
 
@@ -144,20 +174,27 @@ export default function SessionScreen() {
     setSelectedInterventions([]);
     setTrials([]);
     setSessionNotes("");
+    setAbcEntries([]);
+    setAbcForm({ behaviorId: "", behaviorName: "", antecedent: "", consequence: "", notes: "" });
+    setAiError(null);
     setExpandedBehavior(null);
     setExpandedSkill(null);
 
+    await loadPrograms(evv.client_id);
+  }
+
+  async function loadPrograms(clientId: string) {
     const online = await isOnline();
     if (online) {
       const [{ data: behaviors }, { data: targets }] = await Promise.all([
         supabase.from("custom_behaviors")
           .select("*, severity_levels:behavior_severity_levels(*)")
-          .eq("client_id", evv.client_id)
+          .eq("client_id", clientId)
           .eq("is_active", true)
           .order("display_order"),
         supabase.from("skill_targets")
           .select("*, prompt_levels(*)")
-          .eq("client_id", evv.client_id)
+          .eq("client_id", clientId)
           .eq("is_active", true)
           .order("display_order"),
       ]);
@@ -165,15 +202,57 @@ export default function SessionScreen() {
       setSkillTargets(targets ?? []);
     } else {
       const [behaviors, targets] = await Promise.all([
-        getCachedBehaviors(evv.client_id),
-        getCachedTargets(evv.client_id),
+        getCachedBehaviors(clientId),
+        getCachedTargets(clientId),
       ]);
       setCustomBehaviors(behaviors);
       setSkillTargets(targets);
     }
   }
 
-  function recordBehavior(behavior: CustomBehavior, severityId: string | null, severityLabel: string | null, severityColor: string | null) {
+  function resetData() {
+    setActiveTab("behaviors");
+    setBehaviorEntries([]); setTrialEntries([]); setSelectedInterventions([]);
+    setTrials([]); setTrialProgram(""); setSessionNotes("");
+    setAbcEntries([]); setAbcForm({ behaviorId: "", behaviorName: "", antecedent: "", consequence: "", notes: "" });
+    setAiError(null); setExpandedBehavior(null); setExpandedSkill(null);
+  }
+
+  async function enterLive() {
+    if (!activeSession) return;
+    resetData();
+    setSelectedClient({ id: activeSession.client_id, full_name: activeSession.client_name });
+    setSelectedEVV(null);
+    setLiveMode(true);
+    setScreen("session");
+    const d = await loadDraft(activeSession.id);
+    if (d && d.clientId === activeSession.client_id) {
+      setBehaviorEntries(d.behaviorEntries); setAbcEntries(d.abcEntries); setTrialEntries(d.trialEntries);
+      setSelectedInterventions(d.interventions); setTrialProgram(d.trialProgram); setTrials(d.trials);
+      setSessionNotes(d.notes);
+    }
+    setDraftLoaded(true);
+    await loadPrograms(activeSession.client_id);
+  }
+
+  // Open the live visit automatically when there is one.
+  useEffect(() => {
+    if (activeSession && !liveDismissed && !loading && screen === "clients") enterLive();
+    if (!activeSession && liveMode && !showClockOut) { setLiveMode(false); setDraftLoaded(false); }
+  }, [activeSession?.id, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep the live visit's data on the phone as it's recorded.
+  useEffect(() => {
+    if (!liveMode || !activeSession || !draftLoaded || !selectedClient) return;
+    const draft: SessionDraft = {
+      clientId: selectedClient.id, clientName: selectedClient.full_name,
+      behaviorEntries, abcEntries, trialEntries, interventions: selectedInterventions,
+      trialProgram, trials, notes: sessionNotes, updatedAt: new Date().toISOString(),
+    };
+    saveDraft(activeSession.id, draft);
+  }, [liveMode, draftLoaded, behaviorEntries, abcEntries, trialEntries, selectedInterventions, trialProgram, trials, sessionNotes]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    function recordBehavior(behavior: CustomBehavior, severityId: string | null, severityLabel: string | null, severityColor: string | null) {
     setBehaviorEntries(prev => {
       const existing = prev.find(e => e.behaviorId === behavior.id && e.severityId === severityId);
       if (existing) return prev.map(e => e.behaviorId === behavior.id && e.severityId === severityId ? { ...e, frequency: e.frequency + 1 } : e);
@@ -197,6 +276,73 @@ export default function SessionScreen() {
   function fmtDate(iso: string) { return new Date(iso).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }); }
   function fmt(minutes: number) { const h = Math.floor(minutes / 60); const m = minutes % 60; return h > 0 ? `${h}h ${m}m` : `${m}m`; }
 
+  function addABC() {
+    const name = abcForm.behaviorName.trim();
+    if (!name || !abcForm.antecedent.trim() || !abcForm.consequence.trim()) {
+      Alert.alert("Missing info", "Pick a behavior and enter the antecedent and consequence.");
+      return;
+    }
+    setAbcEntries(prev => [...prev, {
+      key: `${Date.now()}`, behaviorId: abcForm.behaviorId || null, behaviorName: name,
+      antecedent: abcForm.antecedent.trim(), consequence: abcForm.consequence.trim(),
+      notes: abcForm.notes.trim(), at: new Date().toISOString(),
+    }]);
+    setAbcForm({ behaviorId: "", behaviorName: "", antecedent: "", consequence: "", notes: "" });
+  }
+
+  // Same AI note service the website uses (aba-ai-assistant.com/api/ai), signed in with this user's token.
+  async function generateAINote() {
+    if (!selectedClient || (!selectedEVV && !liveMode)) return;
+    if (!(await isOnline())) { setAiError("AI notes need an internet connection."); return; }
+    setAiGenerating(true);
+    setAiError(null);
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) throw new Error("Please sign in again.");
+      const behaviorsStr = [
+        ...behaviorEntries.map(e => `${e.behaviorName}${e.severityLabel ? ` (${e.severityLabel})` : ""} x${e.frequency}`),
+        ...abcEntries.map(a => `${a.behaviorName} (A: ${a.antecedent}; C: ${a.consequence})`),
+      ].join(", ") || "No behaviors observed";
+      const programsStr = [...new Set(trialEntries.map(t => `${t.programName}: ${t.targetName}`)),
+        trials.length > 0 ? `${trialProgram}: ${dttCorrect}/${trials.length} (${dttPct}%)` : ""].filter(Boolean).join(", ");
+
+      const res = await fetch(`${API_URL}/api/ai`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          type: "note",
+          client_id: selectedClient.id,
+          client_name: selectedClient.full_name,
+          behaviors_observed: behaviorsStr,
+          interventions_used: selectedInterventions.join(", "),
+          client_response: sessionNotes,
+          programs_targeted: programsStr,
+          date: selectedEVV?.date ?? new Date().toISOString().split("T")[0],
+          staff_member: "",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || "Could not generate the note.");
+
+      let result = data.cached ? data.result : null;
+      // Poll the job for up to ~3 minutes.
+      for (let i = 0; !result && data.jobId && i < 36; i++) {
+        await new Promise(r => setTimeout(r, 5000));
+        const st = await fetch(`${API_URL}/api/jobs/status?id=${data.jobId}`, { headers: { Authorization: `Bearer ${token}` } });
+        const sj = await st.json().catch(() => ({}));
+        if (sj.job?.status === "complete") result = sj.job.result;
+        else if (sj.job?.status === "dead") throw new Error(sj.job.error || "AI note generation failed.");
+      }
+      const text = typeof result === "string" ? result : result?.text;
+      if (!text) throw new Error("The note is taking longer than expected. Try again in a minute.");
+      setSessionNotes(prev => (prev.trim() ? `${prev.trim()}\n\n${text}` : text));
+    } catch (e: any) {
+      setAiError(e?.message || "Could not generate the note.");
+    }
+    setAiGenerating(false);
+  }
+
   async function handleSave() {
     if (!selectedClient || !selectedEVV) return;
     setSaving(true);
@@ -216,7 +362,8 @@ export default function SessionScreen() {
       start_time: selectedEVV.actual_start,
       end_time: selectedEVV.actual_end,
       notes: sessionNotes || null,
-      evv_record_id: selectedEVV.id,
+      has_behavior_data: behaviorEntries.length > 0 || abcEntries.length > 0,
+      has_trial_data: trialEntries.length > 0 || trials.length > 0,
     };
 
     const online = await isOnline();
@@ -229,39 +376,19 @@ export default function SessionScreen() {
       return;
     }
 
-    // Save session
-    const { data: session } = await supabase.from("sessions").insert(sessionPayload).select().single();
-
-    if (session) {
-      // Save behavior data
-      if (behaviorEntries.length > 0) {
-        await supabase.from("behavior_data").insert(
-          behaviorEntries.map(e => ({
-            session_id: session.id, client_id: selectedClient.id, company_id: companyId,
-            behavior_id: e.behaviorId, severity_level_id: e.severityId,
-            severity_label: e.severityLabel, frequency: e.frequency, created_by: userId,
-          }))
-        );
-      }
-
-      // Save skill trial data
-      if (trialEntries.length > 0) {
-        await supabase.from("skill_trial_data").insert(
-          trialEntries.map(e => ({
-            session_id: session.id, client_id: selectedClient.id, company_id: companyId,
-            target_id: e.targetId, prompt_level_id: e.promptId,
-            prompt_label: e.promptLabel, result: e.result, created_by: userId,
-          }))
-        );
-      }
-
-      // Save back to EVV record
-      await supabase.from("evv_records").update({
-        behaviors_recorded: (behaviorEntries.reduce((sum, e) => sum + e.frequency, 0)),
-        trials_recorded: trialEntries.length,
-        session_notes: sessionNotes || null,
-        session_id: session.id,
-      }).eq("id", selectedEVV.id);
+    // Save session + all data (errors are shown now; before, a failed save still said "saved")
+    const result = await persistSessionData({
+      clientId: selectedClient.id, clientName: selectedClient.full_name,
+      behaviorEntries, abcEntries, trialEntries, interventions: selectedInterventions,
+      trialProgram, trials, notes: sessionNotes, updatedAt: new Date().toISOString(),
+    }, {
+      companyId, userId, evvId: selectedEVV.id, date: selectedEVV.date,
+      start: selectedEVV.actual_start, end: selectedEVV.actual_end,
+    });
+    if (!result.ok) {
+      setSaving(false);
+      Alert.alert("Not fully saved", result.error ?? "Please try again.");
+      return;
     }
 
     setSaving(false);
@@ -283,8 +410,15 @@ export default function SessionScreen() {
         <AppHeader title="Data Collection" />
         {success && <View style={s.successBanner}><Text style={s.successText}>✓ Session saved successfully!</Text></View>}
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+          {activeSession && (
+            <TouchableOpacity onPress={() => { setLiveDismissed(false); enterLive(); }}
+              style={{ backgroundColor: "#dcfce7", borderRadius: 12, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: "#86efac" }}>
+              <Text style={{ fontWeight: "800", color: "#166534" }}>🟢 Live visit: {activeSession.client_name}</Text>
+              <Text style={{ fontSize: 12, color: "#166534", marginTop: 2 }}>Tap to keep recording data for this visit</Text>
+            </TouchableOpacity>
+          )}
           <Text style={s.screenTitle}>Your Assigned Clients</Text>
-          <Text style={s.screenSubtitle}>Tap a client to view their EVV sessions and collect data</Text>
+          <Text style={s.screenSubtitle}>{activeSession ? "Or pick a past visit to add data afterward" : "Start a visit from Home to record live, or tap a client to add data to a past visit"}</Text>
           {clients.length === 0 ? (
             <View style={s.empty}>
               <Text style={s.emptyEmoji}>👥</Text>
@@ -356,9 +490,19 @@ export default function SessionScreen() {
   return (
     <View style={s.container}>
       <AppHeader title={`${selectedClient?.full_name ?? "Session"}`} />
-      <TouchableOpacity style={s.backBtn} onPress={() => { setScreen("evv"); setSelectedEVV(null); }}>
-        <Text style={s.backBtnText}>‹ Back to Sessions</Text>
+      <TouchableOpacity style={s.backBtn} onPress={() => {
+        if (liveMode) { setLiveDismissed(true); setLiveMode(false); setScreen("clients"); }
+        else { setScreen("evv"); setSelectedEVV(null); }
+      }}>
+        <Text style={s.backBtnText}>{liveMode ? "‹ All clients (your data is kept)" : "‹ Back to Sessions"}</Text>
       </TouchableOpacity>
+
+      {liveMode && activeSession && (
+        <View style={[s.evvBar, { backgroundColor: "#dcfce7" }]}>
+          <Text style={[s.evvBarText, { color: "#166534" }]}>🟢 Live visit · started {fmtTime(activeSession.clock_in)} · {Math.floor(elapsed / 3600)}h {Math.floor((elapsed % 3600) / 60)}m</Text>
+          {activeSession.location_name && <Text style={[s.evvBarSub, { color: "#166534" }]}>📍 {activeSession.location_name} · data saves on your phone as you go</Text>}
+        </View>
+      )}
 
       {/* EVV SUMMARY BAR */}
       {selectedEVV && (
@@ -370,10 +514,10 @@ export default function SessionScreen() {
 
       {/* TABS */}
       <View style={s.tabs}>
-        {(["behaviors", "skills", "dtt"] as const).map(tab => (
+        {(["behaviors", "abc", "skills", "dtt"] as const).map(tab => (
           <TouchableOpacity key={tab} style={[s.tab, activeTab === tab && s.tabActive]} onPress={() => setActiveTab(tab)}>
             <Text style={[s.tabText, activeTab === tab && s.tabTextActive]}>
-              {tab === "behaviors" ? "🧠 Behaviors" : tab === "skills" ? "🎯 Skills" : "📊 DTT"}
+              {tab === "behaviors" ? "🧠 Behaviors" : tab === "abc" ? `📝 ABC${abcEntries.length ? ` (${abcEntries.length})` : ""}` : tab === "skills" ? "🎯 Skills" : "📊 DTT"}
             </Text>
           </TouchableOpacity>
         ))}
@@ -474,6 +618,68 @@ export default function SessionScreen() {
         )}
 
         {/* SKILLS TAB */}
+        {activeTab === "abc" && (
+          <View>
+            <Text style={s.sectionLabel}>Behavior</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+              {customBehaviors.map(b => (
+                <TouchableOpacity key={b.id} style={[s.chip, abcForm.behaviorId === b.id && s.chipActive]}
+                  onPress={() => setAbcForm({ ...abcForm, behaviorId: b.id, behaviorName: b.name })}>
+                  <Text style={[s.chipText, abcForm.behaviorId === b.id && s.chipTextActive]}>{b.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput style={s.input} value={abcForm.behaviorId ? "" : abcForm.behaviorName}
+              onChangeText={t => setAbcForm({ ...abcForm, behaviorId: "", behaviorName: t })}
+              placeholder={abcForm.behaviorId ? `Selected: ${abcForm.behaviorName}` : "…or type a behavior"} />
+
+            <Text style={s.sectionLabel}>A — Antecedent (what happened right before)</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+              {COMMON_ANTECEDENTS.map(a => (
+                <TouchableOpacity key={a} style={[s.chip, abcForm.antecedent === a && s.chipActive]} onPress={() => setAbcForm({ ...abcForm, antecedent: a })}>
+                  <Text style={[s.chipText, abcForm.antecedent === a && s.chipTextActive]}>{a}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput style={s.input} value={abcForm.antecedent} onChangeText={t => setAbcForm({ ...abcForm, antecedent: t })} placeholder="Antecedent" />
+
+            <Text style={s.sectionLabel}>C — Consequence (what happened right after)</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+              {COMMON_CONSEQUENCES.map(c => (
+                <TouchableOpacity key={c} style={[s.chip, abcForm.consequence === c && s.chipActive]} onPress={() => setAbcForm({ ...abcForm, consequence: c })}>
+                  <Text style={[s.chipText, abcForm.consequence === c && s.chipTextActive]}>{c}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TextInput style={s.input} value={abcForm.consequence} onChangeText={t => setAbcForm({ ...abcForm, consequence: t })} placeholder="Consequence" />
+            <TextInput style={s.input} value={abcForm.notes} onChangeText={t => setAbcForm({ ...abcForm, notes: t })} placeholder="Notes (optional): duration, intensity, setting" />
+
+            <TouchableOpacity style={[s.saveBtn, { marginTop: 0, backgroundColor: "#7c3aed" }]} onPress={addABC}>
+              <Text style={s.saveBtnText}>+ Add ABC record</Text>
+            </TouchableOpacity>
+
+            {abcEntries.length > 0 && (
+              <View style={{ marginTop: 16 }}>
+                <Text style={s.sectionLabel}>This session ({abcEntries.length})</Text>
+                {abcEntries.map(a => (
+                  <View key={a.key} style={{ backgroundColor: "#fff", borderRadius: 10, padding: 12, marginBottom: 8, borderWidth: 1, borderColor: "#ede9fe" }}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                      <Text style={{ fontWeight: "700", color: "#111827" }}>{a.behaviorName}</Text>
+                      <TouchableOpacity onPress={() => setAbcEntries(prev => prev.filter(x => x.key !== a.key))}>
+                        <Text style={{ color: "#9ca3af" }}>✕</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={{ fontSize: 12, color: "#374151", marginTop: 4 }}>A: {a.antecedent}</Text>
+                    <Text style={{ fontSize: 12, color: "#374151" }}>C: {a.consequence}</Text>
+                    {!!a.notes && <Text style={{ fontSize: 12, color: "#6b7280", fontStyle: "italic" }}>{a.notes}</Text>}
+                    <Text style={{ fontSize: 11, color: "#9ca3af", marginTop: 2 }}>{fmtTime(a.at)}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
+
         {activeTab === "skills" && (
           <View>
             {skillTargets.length === 0 ? (
@@ -619,22 +825,75 @@ export default function SessionScreen() {
 
         {/* SESSION NOTES */}
         <View style={{ marginTop: 20 }}>
-          <Text style={s.sectionLabel}>Session Notes</Text>
-          <TextInput style={[s.input, { minHeight: 80 }]} value={sessionNotes}
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <Text style={[s.sectionLabel, { marginBottom: 0 }]}>Session Notes</Text>
+            <TouchableOpacity onPress={generateAINote} disabled={aiGenerating}
+              style={{ backgroundColor: "#7c3aed", borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, opacity: aiGenerating ? 0.6 : 1 }}>
+              {aiGenerating
+                ? <ActivityIndicator color="#fff" size="small" />
+                : <Text style={{ color: "#fff", fontWeight: "700", fontSize: 12 }}>✨ Generate AI note</Text>}
+            </TouchableOpacity>
+          </View>
+          {aiGenerating && <Text style={{ fontSize: 12, color: "#7c3aed", marginBottom: 6 }}>Writing the note from this session's data… (about 30 seconds)</Text>}
+          {aiError && <Text style={{ fontSize: 12, color: "#dc2626", marginBottom: 6 }}>{aiError}</Text>}
+          <TextInput style={[s.input, { minHeight: 120 }]} value={sessionNotes}
             onChangeText={setSessionNotes}
             placeholder="Overall session summary, follow-up items, anything notable..."
             multiline textAlignVertical="top" />
         </View>
 
+        {/* NOTE CHECKLIST — what this session still needs */}
+        {(() => {
+          const checks = [
+            { label: liveMode ? "Live EVV visit running" : "EVV visit selected", done: !!selectedEVV || liveMode },
+            { label: "Behavior, ABC or skill data", done: behaviorEntries.length > 0 || abcEntries.length > 0 || trialEntries.length > 0 || trials.length > 0 },
+            { label: "Interventions used (Behaviors tab)", done: selectedInterventions.length > 0 },
+            { label: "Session note written (or AI note)", done: sessionNotes.trim().length > 0 },
+          ];
+          const done = checks.filter(c => c.done).length;
+          return (
+            <View style={{ backgroundColor: "#f8fafc", borderRadius: 12, padding: 12, borderWidth: 1, borderColor: "#e5e7eb", marginTop: 4 }}>
+              <Text style={{ fontSize: 12, fontWeight: "700", color: "#374151", marginBottom: 6 }}>Note checklist · {done}/{checks.length} complete</Text>
+              {checks.map(c => (
+                <Text key={c.label} style={{ fontSize: 12, color: c.done ? "#15803d" : "#6b7280", marginBottom: 2 }}>
+                  {c.done ? "✓" : "○"} {c.label}
+                </Text>
+              ))}
+            </View>
+          );
+        })()}
+
         {/* SAVE BUTTON */}
-        <TouchableOpacity
-          style={[s.saveBtn, saving && { opacity: 0.6 }]}
-          onPress={handleSave}
-          disabled={saving}>
-          {saving ? <ActivityIndicator color="#fff" /> : <Text style={s.saveBtnText}>✓ Save Session Data</Text>}
-        </TouchableOpacity>
-        <Text style={s.saveHint}>Saves to session record and links back to EVV visit</Text>
+        {liveMode ? (
+          <>
+            <TouchableOpacity style={[s.saveBtn, { backgroundColor: "#dc2626" }]} onPress={() => setShowClockOut(true)}>
+              <Text style={s.saveBtnText}>⏹ End Visit & Review</Text>
+            </TouchableOpacity>
+            <Text style={s.saveHint}>Review this data, sign, and submit the EVV. The data saves with the visit.</Text>
+          </>
+        ) : (
+          <>
+            <TouchableOpacity
+              style={[s.saveBtn, saving && { opacity: 0.6 }]}
+              onPress={handleSave}
+              disabled={saving}>
+              {saving ? <ActivityIndicator color="#fff" /> : <Text style={s.saveBtnText}>✓ Save Session Data</Text>}
+            </TouchableOpacity>
+            <Text style={s.saveHint}>Saves to session record and links back to EVV visit</Text>
+          </>
+        )}
       </ScrollView>
+
+      <EVVClockOut
+        visible={showClockOut}
+        onClose={() => setShowClockOut(false)}
+        onComplete={() => {
+          setShowClockOut(false); setLiveMode(false); setLiveDismissed(false); setDraftLoaded(false);
+          resetData(); setSelectedClient(null); setScreen("clients");
+        }}
+        behaviorsCount={behaviorEntries.reduce((sum, e) => sum + e.frequency, 0) + abcEntries.length}
+        trialsCount={trialEntries.length + trials.length}
+      />
 
       {/* SEVERITY MODAL */}
       <Modal visible={!!severityModal} transparent animationType="slide">

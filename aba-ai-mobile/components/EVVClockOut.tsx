@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   View, Text, StyleSheet, Modal, ScrollView,
   TouchableOpacity, TextInput, ActivityIndicator, Alert, Switch
@@ -8,6 +8,7 @@ import SignatureCanvas from "react-native-signature-canvas";
 import { supabase } from "../lib/supabase";
 import { useEVV } from "../lib/EVVContext";
 import ClientHours from "./ClientHours";
+import { loadDraft, clearDraft, draftSummary, persistSessionData, type SessionDraft } from "../lib/sessionDraft";
 
 const GUARDIAN_UNAVAILABLE_REASONS = [
   "Parent/Guardian not present",
@@ -56,6 +57,8 @@ export default function EVVClockOut({ visible, onClose, onComplete, behaviorsCou
   const { activeSession, setActiveSession, elapsed } = useEVV();
   const [step, setStep] = useState<Step>("location");
   const [saving, setSaving] = useState(false);
+  // Data recorded on the Session tab during this visit (kept on the phone until the visit is submitted)
+  const [draft, setDraft] = useState<SessionDraft | null>(null);
 
   // Location
   const [endLat, setEndLat] = useState<number | null>(null);
@@ -106,6 +109,10 @@ export default function EVVClockOut({ visible, onClose, onComplete, behaviorsCou
     }
     setLocationChecking(false);
   }
+
+  useEffect(() => {
+    if (visible && activeSession) loadDraft(activeSession.id).then(d => setDraft(d && d.clientId === activeSession.client_id ? d : null));
+  }, [visible, step, activeSession?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function completeEVV() {
     if (!activeSession) return;
@@ -163,8 +170,9 @@ if (endAdjusted) {
 
       // Create EVV record. If it goes over the client's authorized hours, the database
       // holds it as "pending_approval" and sends a time change request to the BCBA/supervisor.
+      const companyId = (await supabase.from("company_users").select("company_id").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle()).data?.company_id;
       const { data: savedEvv, error: evvError } = await supabase.from("evv_records").insert({
-        company_id: (await supabase.from("company_users").select("company_id").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle()).data?.company_id,
+        company_id: companyId,
         // time_entry_id links to the billing entry made later on the website's Time Entries
         // page, so it stays empty here. (Setting it to the clock-in record broke every save.)
         client_id: activeSession.client_id,
@@ -198,6 +206,18 @@ if (endAdjusted) {
 
       if (evvError) throw new Error(`EVV record could not be saved: ${evvError.message}`);
 
+      // Save the data recorded during this visit and link it to the EVV record.
+      let dataMessage = "";
+      const visitDraft = await loadDraft(activeSession.id);
+      if (visitDraft && visitDraft.clientId === activeSession.client_id && draftSummary(visitDraft).any && savedEvv?.id) {
+        const result = await persistSessionData(visitDraft, {
+          companyId: companyId ?? "", userId: user.id, evvId: savedEvv.id, date: today,
+          start: activeSession.clock_in, end: endDateTime.toISOString(),
+        });
+        if (result.ok) { await clearDraft(activeSession.id); dataMessage = "\nSession data saved."; }
+        else dataMessage = `\n⚠️ ${result.error} Your data is still on this phone. Open the Session tab to save it to this visit.`;
+      }
+
       setActiveSession(null);
       setSaving(false);
       onComplete();
@@ -205,7 +225,7 @@ if (endAdjusted) {
       if (savedEvv?.evv_status === "pending_approval") {
         Alert.alert(
           "⏳ Sent for Approval",
-          `This visit (${Math.floor(duration / 60)}h ${duration % 60}m) goes over the client's authorized hours.\n\nIt was sent to your BCBA/supervisor for approval. You can add a reason in the Inbox. You'll be notified when they decide.`,
+          `This visit (${Math.floor(duration / 60)}h ${duration % 60}m) goes over the client's authorized hours.\n\nIt was sent to your BCBA/supervisor for approval. You can add a reason in the Inbox. You'll be notified when they decide.${dataMessage}`,
           [{ text: "OK" }]
         );
         return;
@@ -213,7 +233,7 @@ if (endAdjusted) {
 
       Alert.alert(
         "✅ Visit Complete",
-        `EVV record saved.\nDuration: ${Math.floor(duration / 60)}h ${duration % 60}m\n\nYou can now submit a time entry for billing.`,
+        `EVV record saved.\nDuration: ${Math.floor(duration / 60)}h ${duration % 60}m${dataMessage}\n\nYou can now submit a time entry for billing.`,
         [{ text: "OK" }]
       );
     } catch (e: any) {
@@ -386,6 +406,26 @@ if (endAdjusted) {
               <Text style={styles.stepTitle}>📋 Session Summary</Text>
               <Text style={styles.stepSubtitle}>Review before signing</Text>
               <ClientHours clientId={activeSession.client_id} sessionMinutes={Math.round(elapsed / 60)} />
+              {(() => {
+                const sum = draftSummary(draft);
+                return (
+                  <View style={{ backgroundColor: sum.any ? "#eff6ff" : "#fefce8", borderRadius: 12, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: sum.any ? "#bfdbfe" : "#fde68a" }}>
+                    <Text style={{ fontSize: 12, fontWeight: "700", color: "#1f2937", marginBottom: 6 }}>Data recorded this visit</Text>
+                    {sum.any ? (
+                      <>
+                        <Text style={{ fontSize: 13, color: "#374151" }}>🧠 Behaviors: {sum.behaviors}  ·  📝 ABC: {sum.abc}  ·  🎯 Trials: {sum.trials}</Text>
+                        <Text style={{ fontSize: 13, color: "#374151", marginTop: 2 }}>🛠 Interventions: {sum.interventions}  ·  🗒 Note: {sum.hasNotes ? "written" : "none"}</Text>
+                        {draft?.behaviorEntries.slice(0, 4).map(b => (
+                          <Text key={`${b.behaviorId}-${b.severityId}`} style={{ fontSize: 12, color: "#6b7280" }}>• {b.behaviorName}{b.severityLabel ? ` (${b.severityLabel})` : ""} ×{b.frequency}</Text>
+                        ))}
+                        <Text style={{ fontSize: 11, color: "#2563eb", marginTop: 6 }}>Saves with this visit when you submit.</Text>
+                      </>
+                    ) : (
+                      <Text style={{ fontSize: 12, color: "#92400e" }}>No session data recorded. To add some, close this and use the Session tab before submitting, or add it to the visit afterward.</Text>
+                    )}
+                  </View>
+                );
+              })()}
 
               <View style={styles.summaryCard}>
                 <View style={styles.summaryRow}>

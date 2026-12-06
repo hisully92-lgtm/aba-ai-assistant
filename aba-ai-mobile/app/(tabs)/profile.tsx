@@ -5,6 +5,7 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { supabase } from "../../lib/supabase";
+import * as Updates from "expo-updates";
 
 type Profile = {
   full_name: string;
@@ -211,6 +212,12 @@ export default function ProfileScreen() {
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Support</Text>
               <Text style={styles.infoValue}>support@aba-ai-assistant.com</Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>App version</Text>
+              <Text style={styles.infoValue}>
+                {Updates.runtimeVersion ?? "?"} · {Updates.updateId && !Updates.isEmbeddedLaunch ? `update ${Updates.updateId.slice(0, 8)}` : "no update yet"}
+              </Text>
             </View>
           </View>
         </View>

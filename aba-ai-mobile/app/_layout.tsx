@@ -5,6 +5,7 @@ import { TimerProvider } from "../lib/TimerContext";
 import { EVVProvider } from "../lib/EVVContext";
 import { prefetchForOffline, syncQueue } from "../lib/offline";
 import * as Linking from "expo-linking";
+import * as Updates from "expo-updates";
 import { RoleProvider, loadRole } from "../lib/RoleContext";
 import { completeSignInFromUrl } from "../lib/authLinks";
 
@@ -72,6 +73,20 @@ async function setupNotifications() {
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // Apply a published update right when the app opens (instead of on the next restart).
+  useEffect(() => {
+    if (__DEV__ || !Updates.isEnabled) return;
+    (async () => {
+      try {
+        const check = await Updates.checkForUpdateAsync();
+        if (check.isAvailable) {
+          await Updates.fetchUpdateAsync();
+          await Updates.reloadAsync();
+        }
+      } catch (e) { console.log("Update check skipped:", e); }
+    })();
+  }, []);
+
   useEffect(() => {
     // Magic-link emails open the app with the sign-in tokens in the link.
     Linking.getInitialURL().then(url => { completeSignInFromUrl(url); });

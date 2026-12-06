@@ -259,7 +259,7 @@ export default function TimeEntryScreen() {
     if (!selectedEVV || !selectedClient || !selectedAuth) return;
     setSaving(true);
 
-    const { error } = await supabase.from("time_entry_logs").insert({
+    const { data: newEntry, error } = await supabase.from("time_entry_logs").insert({
       company_id: companyId, user_id: userId,
       client_id: selectedClient.id,
       date: selectedEVV.date,
@@ -297,11 +297,12 @@ export default function TimeEntryScreen() {
       skill_generalization: clinicalForm.skill_generalization || null,
       client_disposition: clinicalForm.client_disposition || null,
       additional_information: clinicalForm.additional_information || null,
-    });
+    }).select("id").single();
 
     if (error) { Alert.alert("Error", error.message); setSaving(false); return; }
 
-    await supabase.from("evv_records").update({ time_entry_id: "pending" }).eq("id", selectedEVV.id);
+    // Link the EVV visit to its billing entry (it used to save the word "pending", which the database rejects).
+    if (newEntry?.id) await supabase.from("evv_records").update({ time_entry_id: newEntry.id }).eq("id", selectedEVV.id);
 
     setSaving(false);
     setShowNewEntry(false);
