@@ -9,7 +9,7 @@ import { sendPushToUsers } from "@/lib/push-server";
  * No secret is needed: it only pushes a real, unsent notification created in the
  * last 10 minutes, to its own owner, and marks it sent so it can't be repeated.
  */
-const PUSH_KINDS = ["time_change_request", "time_change_decision", "mastery_advancement"];
+const PUSH_KINDS = ["time_change_request", "time_change_decision", "mastery_advancement", "session_review"];
 
 export async function POST(req: Request) {
   try {
@@ -34,8 +34,11 @@ export async function POST(req: Request) {
 
     const title =
       kind === "time_change_request" ? "⏳ Time change request" :
-      kind === "time_change_decision" ? "Time change decision" : "🎯 Mastery advancement";
-    const webUrl = kind === "mastery_advancement" ? "/dashboard/notifications" : "/dashboard/time-change-requests";
+      kind === "time_change_decision" ? "Time change decision" :
+      kind === "session_review" ? "📋 Session review" : "🎯 Mastery advancement";
+    const webUrl =
+      kind === "mastery_advancement" ? "/dashboard/notifications" :
+      kind === "session_review" ? "/dashboard/time-entries" : "/dashboard/time-change-requests";
 
     // Phone (Expo push)
     const { data: prefs } = await supabaseAdmin
