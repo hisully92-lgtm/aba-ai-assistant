@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
-// Store links. Set NEXT_PUBLIC_IOS_APP_URL in Vercel to the exact App Store link once it's live.
-const IOS_URL = process.env.NEXT_PUBLIC_IOS_APP_URL || "https://apps.apple.com/us/search?term=ABA%20AI%20Assistant";
+// Store links (App Store ID 6783136054, Play package com.abaai.mobile).
+const IOS_URL = process.env.NEXT_PUBLIC_IOS_APP_URL || "https://apps.apple.com/app/id6783136054";
 const ANDROID_URL = process.env.NEXT_PUBLIC_ANDROID_APP_URL || "https://play.google.com/store/apps/details?id=com.abaai.mobile";
 
 export default function DownloadPage() {
