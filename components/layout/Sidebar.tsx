@@ -1,9 +1,9 @@
-﻿"use client";
+"use client";
 
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { useRole } from "@/lib/hooks/useRole";
 import { clearCompanyCache } from "@/lib/hooks/useCompany";
@@ -65,7 +65,39 @@ function TimerToggleButton() {
 
 export default function Sidebar({ onClose, collapsed = false }: SidebarProps) {
   const pathname = usePathname();
-  const { role, isAdmin, isSupervisor, isClinician, isStudentAnalyst, isDeveloper } = useRole();
+  const { role, userId, isAdmin, isSupervisor, isClinician, isStudentAnalyst, isDeveloper } = useRole();
+  const isApprover = isDeveloper || ["admin", "director", "clinical_director", "supervisor", "clinician", "bcba"].includes(role ?? "");
+
+  // Badge on "Inbox & Approvals": unread messages + (for BCBAs/supervisors/admins) items waiting on them.
+  const [inboxCount, setInboxCount] = useState(0);
+  useEffect(() => {
+    if (!userId) return;
+    let stop = false;
+    async function count() {
+      try {
+        const { count: unread } = await supabase.from("notifications")
+          .select("id", { count: "exact", head: true }).eq("user_id", userId).eq("read", false);
+        let waiting = 0;
+        if (isApprover) {
+          const { data: cu } = await supabase.from("company_users").select("company_id")
+            .eq("user_id", userId).eq("status", "active").limit(1).maybeSingle();
+          if (cu?.company_id) {
+            const [{ count: tcr }, { count: reviews }] = await Promise.all([
+              supabase.from("time_change_requests").select("id", { count: "exact", head: true })
+                .eq("company_id", cu.company_id).eq("status", "pending"),
+              supabase.from("time_entry_logs").select("id", { count: "exact", head: true })
+                .eq("company_id", cu.company_id).eq("status", "pending"),
+            ]);
+            waiting = (tcr ?? 0) + (reviews ?? 0);
+          }
+        }
+        if (!stop) setInboxCount((unread ?? 0) + waiting);
+      } catch { /* badge is optional */ }
+    }
+    count();
+    const t = setInterval(count, 60000);
+    return () => { stop = true; clearInterval(t); };
+  }, [userId, isApprover]);
   const { canAccess, loading: accessLoading } = useFeatureAccess();
   const [openSections, setOpenSections] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -127,6 +159,16 @@ export default function Sidebar({ onClose, collapsed = false }: SidebarProps) {
   }
 
   const nav: NavItem[] = [
+    {
+      label: "Inbox & Approvals",
+      href: "/dashboard/notifications",
+      icon: "📥",
+      children: [
+        { label: "Inbox", href: "/dashboard/notifications" },
+        { label: "Session Review", href: "/dashboard/session-review" },
+        { label: "Time Change Requests", href: "/dashboard/time-change-requests" },
+      ],
+    },
     {
       label: "Session Notes",
       href: "/dashboard",
@@ -557,12 +599,12 @@ export default function Sidebar({ onClose, collapsed = false }: SidebarProps) {
   // Frontline and office roles only see the sections they use. Admins, directors,
   // supervisors and clinicians keep the full menu.
   const ROLE_SECTIONS: Record<string, string[]> = {
-    rbt: ["Session Notes", "Behavior Interventions", "Skill Programs", "Clients / Learners", "Schedule", "Time Entries & EVV", "Communication"],
-    bt: ["Session Notes", "Behavior Interventions", "Skill Programs", "Clients / Learners", "Schedule", "Time Entries & EVV", "Communication"],
-    student_analyst: ["Session Notes", "Behavior Interventions", "Skill Programs", "Clients / Learners", "Schedule", "Time Entries & EVV", "Communication", "Student Hub"],
-    office: ["Clients / Learners", "Schedule", "Time Entries & EVV", "Insurance & Billing", "Communication"],
-    accounting: ["Time Entries & EVV", "Insurance & Billing", "Communication"],
-    hr: ["Team", "Schedule", "Time Entries & EVV", "Communication"],
+    rbt: ["Inbox & Approvals", "Session Notes", "Behavior Interventions", "Skill Programs", "Clients / Learners", "Schedule", "Time Entries & EVV", "Communication"],
+    bt: ["Inbox & Approvals", "Session Notes", "Behavior Interventions", "Skill Programs", "Clients / Learners", "Schedule", "Time Entries & EVV", "Communication"],
+    student_analyst: ["Inbox & Approvals", "Session Notes", "Behavior Interventions", "Skill Programs", "Clients / Learners", "Schedule", "Time Entries & EVV", "Communication", "Student Hub"],
+    office: ["Inbox & Approvals", "Clients / Learners", "Schedule", "Time Entries & EVV", "Insurance & Billing", "Communication"],
+    accounting: ["Inbox & Approvals", "Time Entries & EVV", "Insurance & Billing", "Communication"],
+    hr: ["Inbox & Approvals", "Team", "Schedule", "Time Entries & EVV", "Communication"],
   };
   const allowedSections = !isDeveloper && role ? ROLE_SECTIONS[role] : undefined;
   const roleNav = allowedSections
@@ -610,9 +652,12 @@ export default function Sidebar({ onClose, collapsed = false }: SidebarProps) {
               key={item.href + item.label}
               href={item.href}
               title={item.label}
-              className={`flex items-center justify-center w-full py-2 rounded-lg text-lg transition-colors ${isActive(item.href) ? "bg-[#2a3a54]" : "hover:bg-[#243044]"}`}
+              className={`relative flex items-center justify-center w-full py-2 rounded-lg text-lg transition-colors ${isActive(item.href) ? "bg-[#2a3a54]" : "hover:bg-[#243044]"}`}
             >
               {item.icon}
+              {item.label === "Inbox & Approvals" && inboxCount > 0 && (
+                <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />
+              )}
             </Link>
           ))}
         </div>
@@ -726,7 +771,10 @@ export default function Sidebar({ onClose, collapsed = false }: SidebarProps) {
                 <Link href={item.href} onClick={handleNavClick}
                   className={`flex-1 flex items-center gap-2 px-3 py-2 rounded-lg text-white text-xs font-medium transition-colors ${isActive(item.href) ? "bg-[#2a3a54]" : "bg-[#243044] hover:bg-[#2a3a54]"}`}>
                   <span className="text-sm">{item.icon}</span>
-                  <span>{item.label}</span>
+                  <span className="flex-1">{item.label}</span>
+                  {item.label === "Inbox & Approvals" && inboxCount > 0 && (
+                    <span className="bg-red-500 text-white text-[10px] font-bold rounded-full px-1.5 min-w-[18px] text-center">{inboxCount > 99 ? "99+" : inboxCount}</span>
+                  )}
                 </Link>
                 {item.children.length > 0 && (
                   <button onClick={() => toggleSection(item.href + item.label)}

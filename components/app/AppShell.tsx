@@ -24,6 +24,8 @@ const TABS = [
 ];
 
 const DRAWER_ITEMS = [
+  { emoji: "📥", label: "Inbox & Approvals", path: "/dashboard/notifications" },
+  { emoji: "📋", label: "Session Review", path: "/dashboard/session-review" },
   { emoji: "⏱️", label: "Time Entry", path: "/app/timeentry" },
   { emoji: "👤", label: "Profile & Settings", path: "/app/profile" },
   { emoji: "🏠", label: "Home", path: "/app/home" },
