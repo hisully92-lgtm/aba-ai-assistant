@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { supabase } from "./supabase";
+import { clearDraft } from "./sessionDraft";
 
 export type ActiveSession = {
   id: string;
@@ -20,6 +21,8 @@ type EVVContextType = {
   setActiveSession: (s: ActiveSession | null) => void;
   refreshSession: () => Promise<void>;
   elapsed: number;
+  /** Abandon the active visit (started by mistake, client cancelled, etc.). No EVV record is created. */
+  cancelActiveSession: (reason: string) => Promise<{ ok: boolean; error?: string }>;
 };
 
 const EVVContext = createContext<EVVContextType | null>(null);
@@ -78,8 +81,24 @@ export function EVVProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const cancelActiveSession = useCallback(async (reason: string) => {
+    if (!activeSession) return { ok: true };
+    // Close the clock-in record with 0 minutes and the reason, so there's an audit trail
+    // but nothing counts as a visit, toward hours, or toward billing.
+    const { error } = await supabase.from("time_entries").update({
+      clock_out: activeSession.clock_in,
+      duration_minutes: 0,
+      end_notes: `Visit cancelled: ${reason}`,
+      evv_complete: false,
+    }).eq("id", activeSession.id);
+    if (error) return { ok: false, error: error.message };
+    await clearDraft(activeSession.id);
+    setActiveSession(null);
+    return { ok: true };
+  }, [activeSession]);
+
   return (
-    <EVVContext.Provider value={{ activeSession, setActiveSession, refreshSession, elapsed }}>
+    <EVVContext.Provider value={{ activeSession, setActiveSession, refreshSession, elapsed, cancelActiveSession }}>
       {children}
     </EVVContext.Provider>
   );

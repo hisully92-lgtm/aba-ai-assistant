@@ -8,6 +8,7 @@ import AppHeader from "../../components/AppHeader";
 import { isOnline, addToQueue, getCachedBehaviors, getCachedTargets } from "../../lib/offline";
 import { useEVV } from "../../lib/EVVContext";
 import EVVClockOut from "../../components/EVVClockOut";
+import { promptCancelVisit } from "../../lib/cancelVisitPrompt";
 import { loadDraft, saveDraft, persistSessionData, type SessionDraft } from "../../lib/sessionDraft";
 
 type Client = { id: string; full_name: string };
@@ -108,7 +109,7 @@ export default function SessionScreen() {
 
   // LIVE VISIT: data recorded during an active EVV visit is kept on the phone and
   // saved when the visit is ended (End Visit & Review -> clock-out).
-  const { activeSession, elapsed } = useEVV();
+  const { activeSession, elapsed, cancelActiveSession } = useEVV();
   const [liveMode, setLiveMode] = useState(false);
   const [liveDismissed, setLiveDismissed] = useState(false);
   const [showClockOut, setShowClockOut] = useState(false);
@@ -870,6 +871,12 @@ export default function SessionScreen() {
               <Text style={s.saveBtnText}>⏹ End Visit & Review</Text>
             </TouchableOpacity>
             <Text style={s.saveHint}>Review this data, sign, and submit the EVV. The data saves with the visit.</Text>
+            <TouchableOpacity style={{ alignItems: "center", marginTop: 12 }}
+              onPress={() => activeSession && promptCancelVisit(activeSession.client_name, cancelActiveSession, () => {
+                setLiveMode(false); setLiveDismissed(false); setDraftLoaded(false); resetData(); setSelectedClient(null); setScreen("clients");
+              })}>
+              <Text style={{ color: "#6b7280", textDecorationLine: "underline", fontSize: 13 }}>Cancel visit</Text>
+            </TouchableOpacity>
           </>
         ) : (
           <>

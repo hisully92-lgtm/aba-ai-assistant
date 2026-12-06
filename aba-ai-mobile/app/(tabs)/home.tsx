@@ -11,6 +11,7 @@ import { router } from "expo-router";
 import EVVClockIn from "../../components/EVVClockIn";
 import { useEVV } from "../../lib/EVVContext";
 import EVVClockOut from "../../components/EVVClockOut";
+import { promptCancelVisit } from "../../lib/cancelVisitPrompt";
 
 type Client = { id: string; full_name: string };
 type ClientLocation = { id: string; name: string; address: string; city: string; state: string; latitude: number; longitude: number; is_primary: boolean };
@@ -42,7 +43,7 @@ function getDistanceMeters(lat1: number, lon1: number, lat2: number, lon2: numbe
 
 export default function HomeScreen() {
   // ✅ Hooks called inside the component
-  const { activeSession, elapsed, refreshSession } = useEVV();
+  const { activeSession, elapsed, refreshSession, cancelActiveSession } = useEVV();
   const [showEVVClockIn, setShowEVVClockIn] = useState(false);
   const [preselectClientId, setPreselectClientId] = useState<string | null>(null);
   const [showEVVClockOut, setShowEVVClockOut] = useState(false);
@@ -256,6 +257,9 @@ export default function HomeScreen() {
       </Text>
       <TouchableOpacity style={styles.endVisitBtn} onPress={() => setShowEVVClockOut(true)}>
         <Text style={styles.endVisitBtnText}>⏹ End Visit (EVV)</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={() => promptCancelVisit(activeSession.client_name, cancelActiveSession, init)} style={{ alignItems: "center", marginTop: 10 }}>
+        <Text style={{ color: "#6b7280", textDecorationLine: "underline", fontSize: 13 }}>Cancel visit</Text>
       </TouchableOpacity>
     </View>
   ) : (
