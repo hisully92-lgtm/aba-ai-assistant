@@ -135,6 +135,10 @@ export default function AppLoginPage() {
           )}
         </div>
 
+        <div className="flex justify-center gap-4 text-xs">
+          <a href="/download" className="hover:underline" style={{ color: "#60a5fa" }}>📲 Get the mobile app</a>
+          <a href="/dashboard" className="hover:underline" style={{ color: "#60a5fa" }}>💻 Full website</a>
+        </div>
         <p className="text-center text-xs" style={{ color: "#4b5563" }}>
           aba-ai-assistant.com
         </p>

@@ -42,8 +42,18 @@ export default function AppShell({ title, children }: { title: string; children:
   const [timerOpen, setTimerOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
+  const [showAppTip, setShowAppTip] = useState(false);
   const { timers, pauseTimer, resumeTimer, resetTimer, removeTimer } = useTimers();
   const { activeSession, elapsed } = useEVV();
+
+  useEffect(() => {
+    try { setShowAppTip(localStorage.getItem("hideAppTip") !== "1"); } catch { setShowAppTip(true); }
+  }, []);
+
+  function hideAppTip() {
+    setShowAppTip(false);
+    try { localStorage.setItem("hideAppTip", "1"); } catch {}
+  }
 
   useEffect(() => {
     setIsOnline(navigator.onLine);
@@ -91,6 +101,19 @@ export default function AppShell({ title, children }: { title: string; children:
         </button>
       )}
 
+      {/* Optional: the installed app or the full website (dismissible) */}
+      {showAppTip && (
+        <div className="flex items-center gap-2 px-4 py-2 text-xs" style={{ backgroundColor: "#1e3a8a", color: "#dbeafe" }}>
+          <span className="flex-1">
+            Want offline visits &amp; push alerts?{" "}
+            <a href="/download" className="font-bold underline">Get the app</a>
+            {" · "}
+            <a href="/dashboard" className="font-bold underline">Full website</a>
+          </span>
+          <button onClick={hideAppTip} aria-label="Dismiss" className="px-1 text-base leading-none" style={{ color: "#93c5fd" }}>✕</button>
+        </div>
+      )}
+
       {!isOnline && (
         <div className="text-center text-xs font-medium py-1.5" style={{ backgroundColor: "#7c2d12", color: "#fed7aa" }}>
           You&apos;re offline — some features may be limited
@@ -129,6 +152,16 @@ export default function AppShell({ title, children }: { title: string; children:
                   <span className="text-sm font-medium" style={{ color: "#e2e8f0" }}>{item.label}</span>
                 </button>
               ))}
+            </div>
+            <div className="border-t" style={{ borderColor: "#2a3a54" }}>
+              <a href="/download" className="flex items-center gap-3.5 px-5 py-3.5 border-b w-full" style={{ borderColor: "#2a3a54" }}>
+                <span className="text-xl">📲</span>
+                <span className="text-sm font-medium" style={{ color: "#e2e8f0" }}>Get the mobile app</span>
+              </a>
+              <a href="/dashboard" className="flex items-center gap-3.5 px-5 py-3.5 w-full">
+                <span className="text-xl">💻</span>
+                <span className="text-sm font-medium" style={{ color: "#e2e8f0" }}>Full website</span>
+              </a>
             </div>
             <button onClick={handleLogout} disabled={loggingOut} className="m-4 py-4 rounded-xl text-white font-bold text-sm" style={{ backgroundColor: "#dc2626" }}>
               {loggingOut ? "..." : "🚪 Log Out"}
