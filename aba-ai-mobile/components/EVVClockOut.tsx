@@ -174,7 +174,7 @@ if (endAdjusted) {
     const duration = Math.floor((endDateTime.getTime() - new Date(activeSession.clock_in).getTime()) / 60000);
 
     try {
-      const companyId = (await cachedQuery<any>(`company_${user.id}`, supabase.from("company_users").select("company_id").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle())).data?.company_id ?? null;
+      const companyId = (await cachedQuery<any>(`company_${user.id}`, supabase.from("company_users").select("company_id, role").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle())).data?.company_id ?? null;
       const timeEntryUpdate = {
         clock_out: endDateTime.toISOString(),
         duration_minutes: duration,

@@ -6,7 +6,7 @@ import {
 } from "react-native";
 import { supabase } from "../../lib/supabase";
 import AppHeader from "../../components/AppHeader";
-import { isOnline, addToQueue, getCachedBehaviors, getCachedTargets, cachedQuery, getCurrentUser } from "../../lib/offline";
+import { isOnline, addToQueue, getCachedBehaviors, getCachedTargets, cacheBehaviors, cacheTargets, cachedQuery, getCurrentUser } from "../../lib/offline";
 import { useEVV } from "../../lib/EVVContext";
 import EVVClockOut from "../../components/EVVClockOut";
 import { promptCancelVisit } from "../../lib/cancelVisitPrompt";
@@ -129,7 +129,7 @@ export default function SessionScreen() {
     setUserId(user.id);
 
     const { data: companyUser } = await cachedQuery<any>(`company_${user.id}`, supabase
-      .from("company_users").select("company_id")
+      .from("company_users").select("company_id, role")
       .eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle());
     setCompanyId(companyUser?.company_id ?? "");
 
@@ -202,6 +202,9 @@ export default function SessionScreen() {
       ]);
       setCustomBehaviors(behaviors ?? []);
       setSkillTargets(targets ?? []);
+      // Keep a copy on the phone so data can still be recorded if signal drops mid-visit.
+      if (behaviors) await cacheBehaviors(clientId, behaviors);
+      if (targets) await cacheTargets(clientId, targets);
     } else {
       const [behaviors, targets] = await Promise.all([
         getCachedBehaviors(clientId),

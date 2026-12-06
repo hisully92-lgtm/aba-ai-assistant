@@ -35,7 +35,7 @@ export default function NotesScreen() {
     setUserId(user.id);
 
     const { data: companyUser } = await cachedQuery<any>(`company_${user.id}`, supabase
-      .from("company_users").select("company_id")
+      .from("company_users").select("company_id, role")
       .eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle());
     setCompanyId(companyUser?.company_id ?? "");
 
