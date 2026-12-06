@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   View, Text, StyleSheet, Modal, ScrollView,
   TouchableOpacity, TextInput, ActivityIndicator, Alert, Platform
@@ -47,11 +47,13 @@ type Props = {
   clients: Client[];
   companyId: string;
   userId: string;
+  /** Start straight at this client (e.g. tapped "Start visit" on a scheduled session). */
+  preselectClientId?: string | null;
 };
 
 type Step = "client" | "location" | "geofence" | "time" | "confirm";
 
-export default function EVVClockIn({ visible, onClose, onComplete, clients, companyId, userId }: Props) {
+export default function EVVClockIn({ visible, onClose, onComplete, clients, companyId, userId, preselectClientId }: Props) {
   const { setActiveSession } = useEVV();
   const [step, setStep] = useState<Step>("client");
   const [saving, setSaving] = useState(false);
@@ -76,7 +78,16 @@ export default function EVVClockIn({ visible, onClose, onComplete, clients, comp
       .eq("client_id", client.id).order("is_primary", { ascending: false });
     setClientLocations(data ?? []);
     setStep("location");
+    return data ?? [];
   }
+
+  // Opened from a scheduled session: skip picking the client, and the location too if there's only one.
+  useEffect(() => {
+    if (!visible || !preselectClientId) return;
+    const client = clients.find(c => c.id === preselectClientId);
+    if (!client) return;
+    selectClient(client).then(locs => { if (locs.length === 1) selectLocation(locs[0]); });
+  }, [visible, preselectClientId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function selectLocation(location: ClientLocation) {
     setSelectedLocation(location);

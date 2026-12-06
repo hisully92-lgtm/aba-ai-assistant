@@ -8,6 +8,14 @@ import SignatureCanvas from "react-native-signature-canvas";
 import { supabase } from "../lib/supabase";
 import { useEVV } from "../lib/EVVContext";
 import ClientHours from "./ClientHours";
+import { useRole } from "../lib/RoleContext";
+
+const BILLING_CODES = [
+  { code: "97153", label: "97153 · Direct therapy (RBT)" },
+  { code: "97155", label: "97155 · Protocol modification (BCBA)" },
+  { code: "97156", label: "97156 · Family guidance" },
+  { code: "97151", label: "97151 · Assessment" },
+];
 import { loadDraft, clearDraft, draftSummary, persistSessionData, type SessionDraft } from "../lib/sessionDraft";
 
 const GUARDIAN_UNAVAILABLE_REASONS = [
@@ -59,6 +67,11 @@ export default function EVVClockOut({ visible, onClose, onComplete, behaviorsCou
   const [saving, setSaving] = useState(false);
   // Data recorded on the Session tab during this visit (kept on the phone until the visit is submitted)
   const [draft, setDraft] = useState<SessionDraft | null>(null);
+  // Billing entry is created with the visit, so there's no second submission on the Time Entry screen.
+  const { companyRole } = useRole();
+  const [submitBilling, setSubmitBilling] = useState(true);
+  const [cptCode, setCptCode] = useState<string | null>(null);
+  const effectiveCpt = cptCode ?? (companyRole === "rbt" || companyRole === "bt" ? "97153" : "97155");
 
   // Location
   const [endLat, setEndLat] = useState<number | null>(null);
@@ -218,6 +231,26 @@ if (endAdjusted) {
         else dataMessage = `\n⚠️ ${result.error} Your data is still on this phone. Open the Session tab to save it to this visit.`;
       }
 
+      // Create the billing entry for this visit (status "pending" = submitted for BCBA review).
+      let billingMessage = "";
+      if (submitBilling && savedEvv?.id) {
+        const { data: entry, error: billErr } = await supabase.from("time_entry_logs").insert({
+          company_id: companyId, user_id: user.id, client_id: activeSession.client_id,
+          date: today, start_time: activeSession.clock_in, end_time: endDateTime.toISOString(),
+          duration_minutes: duration, session_type: "Direct Therapy", cpt_code: effectiveCpt,
+          status: "pending", submitted_at: new Date().toISOString(),
+          location_name: activeSession.location_name, geofence_verified: activeSession.geofence_verified,
+          evv_record_id: savedEvv.id, notes: visitDraft?.notes?.trim() || null,
+        }).select("id, status").single();
+        if (billErr) billingMessage = `\n⚠️ Billing entry not created (${billErr.message}). Submit it from the Time Entry screen.`;
+        else if (entry) {
+          await supabase.from("evv_records").update({ time_entry_id: entry.id }).eq("id", savedEvv.id);
+          billingMessage = entry.status === "pending_approval"
+            ? "\nBilling entry will be released for review once the time change is approved."
+            : `\nBilling entry (${effectiveCpt}) submitted for BCBA review.`;
+        }
+      }
+
       setActiveSession(null);
       setSaving(false);
       onComplete();
@@ -225,7 +258,7 @@ if (endAdjusted) {
       if (savedEvv?.evv_status === "pending_approval") {
         Alert.alert(
           "⏳ Sent for Approval",
-          `This visit (${Math.floor(duration / 60)}h ${duration % 60}m) goes over the client's authorized hours.\n\nIt was sent to your BCBA/supervisor for approval. You can add a reason in the Inbox. You'll be notified when they decide.${dataMessage}`,
+          `This visit (${Math.floor(duration / 60)}h ${duration % 60}m) goes over the client's authorized hours.\n\nIt was sent to your BCBA/supervisor for approval. You can add a reason in the Inbox. You'll be notified when they decide.${dataMessage}${billingMessage}`,
           [{ text: "OK" }]
         );
         return;
@@ -233,7 +266,7 @@ if (endAdjusted) {
 
       Alert.alert(
         "✅ Visit Complete",
-        `EVV record saved.\nDuration: ${Math.floor(duration / 60)}h ${duration % 60}m${dataMessage}\n\nYou can now submit a time entry for billing.`,
+        `EVV record saved.\nDuration: ${Math.floor(duration / 60)}h ${duration % 60}m${dataMessage}${billingMessage || "\n\nYou can now submit a time entry for billing."}`,
         [{ text: "OK" }]
       );
     } catch (e: any) {
@@ -629,6 +662,26 @@ if (endAdjusted) {
                     <Text style={[styles.summaryValue, { color: "#d97706" }]}>⚠️ {endReason}</Text>
                   </View>
                 )}
+              </View>
+
+              <View style={{ backgroundColor: "#f8fafc", borderRadius: 12, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: "#e5e7eb" }}>
+                <TouchableOpacity onPress={() => setSubmitBilling(!submitBilling)} style={{ flexDirection: "row", alignItems: "center", marginBottom: submitBilling ? 10 : 0 }}>
+                  <Text style={{ fontSize: 18, marginRight: 8 }}>{submitBilling ? "☑️" : "⬜"}</Text>
+                  <Text style={{ fontSize: 14, fontWeight: "700", color: "#111827", flex: 1 }}>Also submit the billing entry for this visit</Text>
+                </TouchableOpacity>
+                {submitBilling && (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                    {BILLING_CODES.map(c => (
+                      <TouchableOpacity key={c.code} onPress={() => setCptCode(c.code)}
+                        style={{ paddingHorizontal: 10, paddingVertical: 7, borderRadius: 16, borderWidth: 1,
+                          borderColor: effectiveCpt === c.code ? "#2563eb" : "#d1d5db",
+                          backgroundColor: effectiveCpt === c.code ? "#2563eb" : "#fff" }}>
+                        <Text style={{ fontSize: 12, color: effectiveCpt === c.code ? "#fff" : "#374151", fontWeight: "600" }}>{c.label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+                {!submitBilling && <Text style={{ fontSize: 12, color: "#6b7280", marginTop: 4 }}>You can submit it later from the Time Entry screen.</Text>}
               </View>
 
               <View style={styles.lockWarning}>

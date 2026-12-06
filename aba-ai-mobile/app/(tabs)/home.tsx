@@ -44,6 +44,7 @@ export default function HomeScreen() {
   // ✅ Hooks called inside the component
   const { activeSession, elapsed, refreshSession } = useEVV();
   const [showEVVClockIn, setShowEVVClockIn] = useState(false);
+  const [preselectClientId, setPreselectClientId] = useState<string | null>(null);
   const [showEVVClockOut, setShowEVVClockOut] = useState(false);
     const [todaySchedule, setTodaySchedule] = useState<ScheduleEntry[]>([]);
   const [userName, setUserName] = useState("");
@@ -269,8 +270,9 @@ export default function HomeScreen() {
 
 <EVVClockIn
   visible={showEVVClockIn}
-  onClose={() => setShowEVVClockIn(false)}
-  onComplete={() => { setShowEVVClockIn(false); refreshSession(); init(); }}
+  preselectClientId={preselectClientId}
+  onClose={() => { setShowEVVClockIn(false); setPreselectClientId(null); }}
+  onComplete={() => { setShowEVVClockIn(false); setPreselectClientId(null); refreshSession(); init(); }}
   clients={clients}
   companyId={companyId}
   userId={userId}
@@ -299,9 +301,17 @@ export default function HomeScreen() {
                 <Text style={styles.scheduleMeta}>{s.session_type} {s.is_telehealth ? "📹" : "📍"}</Text>
                 {s.address && <Text style={styles.scheduleAddr} numberOfLines={1}>{s.address}</Text>}
               </View>
-              <View style={[styles.statusBadge, s.status === "completed" ? styles.statusGreen : styles.statusBlue]}>
-                <Text style={styles.statusText}>{s.status}</Text>
-              </View>
+              {s.status !== "completed" && !activeSession && s.client_id && !s.is_telehealth ? (
+                <TouchableOpacity
+                  onPress={() => { setPreselectClientId(s.client_id); setShowEVVClockIn(true); }}
+                  style={{ backgroundColor: "#16a34a", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 }}>
+                  <Text style={{ color: "#fff", fontWeight: "700", fontSize: 12 }}>▶ Start visit</Text>
+                </TouchableOpacity>
+              ) : (
+                <View style={[styles.statusBadge, s.status === "completed" ? styles.statusGreen : styles.statusBlue]}>
+                  <Text style={styles.statusText}>{s.status}</Text>
+                </View>
+              )}
             </View>
           ))}
         </View>

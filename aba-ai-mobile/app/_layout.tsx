@@ -15,9 +15,20 @@ async function goToStart() {
   router.replace(isParent ? "/(tabs)/parent" : "/(tabs)/home");
 }
 
+let notificationTapListenerAdded = false;
+
 async function setupNotifications() {
   try {
     const Notifications = await import("expo-notifications");
+
+    // Tapping an approval alert opens the Inbox.
+    if (!notificationTapListenerAdded) {
+      notificationTapListenerAdded = true;
+      Notifications.addNotificationResponseReceivedListener(response => {
+        const screen = (response.notification.request.content.data as any)?.screen;
+        if (screen === "inbox") router.push("/(tabs)/inbox");
+      });
+    }
 
     Notifications.setNotificationHandler({
       handleNotification: async () => ({
