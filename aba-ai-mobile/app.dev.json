@@ -3,10 +3,8 @@
     "name": "ABA AI Dev",
     "slug": "aba-ai-app",
     "scheme": "abaaidev",
-    "version": "1.0.0",
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
+    "version": "1.0.1",
+    "runtimeVersion": "1.0.0",
     "updates": {
       "url": "https://u.expo.dev/9f789234-7f7f-4d05-a3c9-11751e353dbd",
       "checkAutomatically": "ON_LOAD",
